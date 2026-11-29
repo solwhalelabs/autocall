@@ -1,0 +1,61 @@
+{
+ "generatedAt": "2026-11-28T12:14:32.783Z",
+ "network": "devnet",
+ "keeper": "C3cL9wmWG62cgpSSYvJNucfMz24dtWFHAn75CDVE1Rg",
+ "program": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
+ "markets": {
+  "opened": 3,
+  "settled": 2,
+  "open": 1
+ },
+ "trades": 7,
+ "volumeMusdc": 35,
+ "feesMusdc": 0.7,
+ "uniqueWallets": 4,
+ "externalWallets": 0,
+ "teamTestWallets": 4,
+ "externalTrades": 0,
+ "externalVolumeMusdc": 0,
+ "claims": 2,
+ "medianSettleLagSecs": 40.5,
+ "maxSettleLagSecs": 63,
+ "note": "Team test wallets are listed separately and never counted as external users. P&L is mark-to-market in test mUSDC.",
+ "leaderboard": [
+  {
+   "wallet": "GJLJHbzHX8tjsxomKeANpnfGxMm6ahxSK6W46VaMqucY",
+   "pnl": 5.674,
+   "volume": 15,
+   "trades": 3,
+   "markets": 1,
+   "claims": 1,
+   "team": true
+  },
+  {
+   "wallet": "35TnRioNLxujwdu5V7tp3pZDGpabRnWF3ZUfacNH8bY3",
+   "pnl": -0.51,
+   "volume": 10,
+   "trades": 2,
+   "markets": 1,
+   "claims": 1,
+   "team": true
+  },
+  {
+   "wallet": "A97XPpy1j7Feucu2Wbzrs9vpRdQHWJBitbgokgi2us4P",
+   "pnl": -5,
+   "volume": 5,
+   "trades": 1,
+   "markets": 1,
+   "claims": 0,
+   "team": true
+  },
+  {
+   "wallet": "DahbdhwyPRqxomygtoGoaC3gLtXHGFHzXi2F63vxf9sV",
+   "pnl": -5,
+   "volume": 5,
+   "trades": 1,
+   "markets": 1,
+   "claims": 0,
+   "team": true
+  }
+ ]
+}

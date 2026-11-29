@@ -1,0 +1,54 @@
+/**
+ * Pure decision helpers for the keeper (no I/O), so the settlement and reclaim rules can be unit tested.
+ *
+ * What the keeper can and cannot guarantee (see README "Oracle notes"):
+ *  - The Pyth push-feed account only ever holds the LATEST posted update, and the pm-AMM's resolveMarket instruction does
+ *    not reference it. So "the first Pyth update at or after expiry" cannot be proven from chain state afterwards.
+ *  - What the keeper does: from endTs it polls the feed every FAST_POLL_SECS and settles on the first posted update whose
+ *    publishTime >= endTs that it observes. It never settles on a price published more than MAX_RESOLVE_LAG_SECS after
+ *    expiry (it holds the market instead, unless ALLOW_LATE_RESOLVE=1 is set by an operator).
+ */
+
+/** Hold a market (do not resolve) when the observed publish is later than this after expiry. */
+export const MAX_RESOLVE_LAG_SECS = Number(process.env.MAX_RESOLVE_LAG_SECS ?? 300);
+/** Operator override: settle on a late price anyway (flagged lateFlag in the log). Off by default. */
+export const ALLOW_LATE_RESOLVE = process.env.ALLOW_LATE_RESOLVE === "1";
+/** An observation made within this many seconds of the update's publishTime counts as "prompt" (the keeper was watching). */
+export const PROMPT_OBSERVE_SECS = 20;
+
+export interface PxLike { price: number; publishTime: number }
+
+export type SettleDecision =
+  | { action: "wait" }
+  | { action: "hold"; lagSecs: number }
+  | { action: "resolve"; side: "yes" | "no"; lagSecs: number; observeDelaySecs: number; promptObservation: boolean; lateFlag: boolean };
+
+export function decideSettlement(
+  px: PxLike, strike: number, endTs: number, nowSecs: number,
+  maxLag = MAX_RESOLVE_LAG_SECS, allowLate = ALLOW_LATE_RESOLVE,
+): SettleDecision {
+  if (px.publishTime < endTs) return { action: "wait" };
+  const lagSecs = px.publishTime - endTs;
+  const lateFlag = lagSecs > maxLag;
+  if (lateFlag && !allowLate) return { action: "hold", lagSecs };
+  // "above $X": a tie settles Lower
+  const side = px.price > strike ? "yes" : "no";
+  const observeDelaySecs = Math.max(0, nowSecs - px.publishTime);
+  return { action: "resolve", side, lagSecs, observeDelaySecs, promptObservation: observeDelaySecs <= PROMPT_OBSERVE_SECS, lateFlag };
+}
+
+/** Errors that retrying will not fix (the program rejected the instruction). */
+const PROGRAM_REJECTION = /custom program error|AnchorError|Error Code:|Error Message:|already resolved|Insufficient|SlippageExceeded|InvalidArgument/i;
+export const isProgramRejection = (message: string) => PROGRAM_REJECTION.test(message);
+
+export interface StepResult { ok: boolean; error?: string }
+
+/**
+ * A reclaim step counts as finished when it succeeded or the program deliberately rejected it (nothing to claim, already
+ * claimed). A transient failure (RPC, timeout, blockhash, rate limit) is NOT finished: the market must stay on the retry list.
+ */
+export function reclaimFinished(lp: StepResult, claim: StepResult): { done: boolean; lpStatus: string; claimStatus: string } {
+  const st = (r: StepResult) => (r.ok ? "ok" : isProgramRejection(r.error ?? "") ? `rejected: ${(r.error ?? "").split("\n")[0].slice(0, 120)}` : `transient: ${(r.error ?? "").split("\n")[0].slice(0, 120)}`);
+  const fin = (r: StepResult) => r.ok || isProgramRejection(r.error ?? "");
+  return { done: fin(lp) && fin(claim), lpStatus: st(lp), claimStatus: st(claim) };
+}

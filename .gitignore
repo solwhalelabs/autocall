@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+web/node_modules/
+
+# Environment and secrets — never commit these
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.secret
+*.base58
+*password*.txt
+solflare-password.txt
+*.keypair.json
+keys/
+**/keys/
+devnet-wallet.json
+
+# Runtime / local validator / logs / keeper state (may contain keypairs)
+localnet/
+localnet/ledger/
+state/
+logs/
+*.log
+
+# Build output (CI / `npm run build:pages` produces this)
+web/dist/
+dist/
+coverage/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+*.tsbuildinfo
+scripts/_*

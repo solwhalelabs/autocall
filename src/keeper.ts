@@ -1,0 +1,280 @@
+/**
+ * AutoCall keeper: keeps a rolling set of "Will <ASSET> be above $X at <time>?" pm-AMM markets
+ * open, and resolves each one from Pyth after it expires (first post-expiry update the keeper observes; held if later than
+ * MAX_RESOLVE_LAG_SECS). No human resolver in the loop.
+ *
+ *   npm run keeper          # loop forever
+ *   npm run keeper:once     # one pass (create missing + resolve expired), then exit
+ */
+import fs from "fs";
+import path from "path";
+import { Connection, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
+import { AnchorProvider, Wallet } from "@anchor-lang/core";
+import { PmAmmClient } from "@pm-amm/sdk";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PROGRAM_ID, PYTH_FEEDS, keeperCfg, loadKeypair, network } from "./config";
+import { makeSource, PricePoint } from "./oracle";
+import { parseOracleMaxFutureSkewSecs } from "./pyth-validate";
+import { withRetry } from "./retry";
+import { acquireLock, LockHeldError, LOCK_HELD_EXIT_CODE } from "./lock";
+import { decodeName, encodeName, humanQuestion, nameFromBytes } from "./markets";
+import { MAX_RESOLVE_LAG_SECS, ALLOW_LATE_RESOLVE, decideSettlement, reclaimFinished, StepResult } from "./settle";
+
+const MARKET_ACCOUNT_SIZE = 443;
+/** Solana devnet genesis hash; the keeper refuses to send transactions to any other cluster when NETWORK=devnet. */
+const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+/** While a market is about to expire / waiting for its first post-expiry publish, poll the feed this often. */
+const FAST_POLL_SECS = Number(process.env.FAST_POLL_SECS ?? 2);
+/** Give up one fast-watch round after this long past expiry (the normal pass will pick the market up again). */
+const FAST_WATCH_MAX_SECS = MAX_RESOLVE_LAG_SECS + 30;
+/** Give up retrying one market's seed reclaim after this many failed passes (until the keeper restarts). */
+const MAX_RECLAIM_ATTEMPTS = 20;
+/** Don't open a market on an asset whose feed is stale (devnet BTC/ETH push feeds update rarely). */
+const MAX_CREATE_STALENESS_SECS = 120;
+/** Measured on devnet: one createMarket costs ~0.0354 SOL (rent for market, mints, vault, metadata + fee). */
+const COST_PER_MARKET_SOL = Number(process.env.COST_PER_MARKET_SOL ?? 0.0354);
+/** Keep this much SOL back for resolve txs, retries and the end-to-end checks. */
+const RESERVE_SOL = Number(process.env.RESERVE_SOL ?? 0.25);
+/** Spread the budget to this ISO time (the hackathon deadline). Unset = no stretching. */
+const BUDGET_UNTIL = process.env.BUDGET_UNTIL ? Date.parse(process.env.BUDGET_UNTIL) / 1000 : 0;
+const MAX_DURATION_SECS = Number(process.env.MAX_DURATION_SECS ?? 4 * 3600);
+/** Open the next market this long before the current one ends, so the app is never empty. */
+const ROLL_OVERLAP_SECS = Number(process.env.ROLL_OVERLAP_SECS ?? 300);
+const STATE_DIR = process.env.STATE_DIR ? path.resolve(process.env.STATE_DIR) : path.resolve(__dirname, "..", "state");
+const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
+
+function roundStrike(p: number): number {
+  if (p >= 10000) return Math.round(p / 10) * 10;
+  if (p >= 1000) return Math.round(p);
+  if (p >= 10) return Math.round(p * 100) / 100;
+  return Math.round(p * 10000) / 10000;
+}
+
+function appendJsonl(file: string, row: unknown) {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.appendFileSync(path.join(STATE_DIR, file), JSON.stringify(row) + "\n");
+}
+
+async function main() {
+  const once = process.argv.includes("--once");
+  // F-05: one keeper per state dir (released on exit and on SIGINT/SIGTERM/SIGHUP; stale locks from a crash are taken over)
+  acquireLock(path.join(STATE_DIR, "keeper.lock"));
+  parseOracleMaxFutureSkewSecs(process.env.ORACLE_MAX_FUTURE_SKEW_SECS); // fail closed on a bad override, before any network use
+  const net = network();
+  const cfg = keeperCfg();
+  const kp = loadKeypair();
+  const conn = new Connection(net.rpc, "confirmed");
+  const provider = new AnchorProvider(conn, new Wallet(kp), { commitment: "confirmed" });
+  const client = PmAmmClient.fromProvider(provider, PROGRAM_ID, net.usdcMint);
+  const prices = makeSource(cfg.oracle, net.oracleRpc);
+  for (const a of cfg.assets) if (!PYTH_FEEDS[a]) throw new Error(`unsupported asset ${a}`);
+  // fail closed: NETWORK=devnet must really be talking to devnet (RPC_URL could point anywhere)
+  if (net.name === "devnet") {
+    const genesis = await withRetry(() => conn.getGenesisHash(), { label: "genesis hash", log });
+    if (genesis !== DEVNET_GENESIS_HASH) throw new Error(`refusing to run: RPC genesis hash ${genesis} is not devnet (${DEVNET_GENESIS_HASH})`);
+  }
+
+  log(`keeper on ${net.name} as ${kp.publicKey.toBase58()} · assets ${cfg.assets} · ${cfg.durationSecs}s markets · oracle ${cfg.oracle}`);
+
+  /** Only this keeper's markets: RPC account filter on authority (bytes 8..40), the program has thousands of markets. */
+  const fetchMine = () => (client as any).accounts.market.all([{ dataSize: MARKET_ACCOUNT_SIZE }, { memcmp: { offset: 8, bytes: kp.publicKey.toBase58() } }]) as ReturnType<typeof client.fetchAllMarkets>;
+
+  /** Market length that makes the SOL balance last until BUDGET_UNTIL (never shorter than MARKET_DURATION_SECS). */
+  const effectiveDuration = (sol: number): number => {
+    if (!BUDGET_UNTIL) return cfg.durationSecs;
+    const now = Math.floor(Date.now() / 1000);
+    const spendable = Math.max(sol - RESERVE_SOL, 0);
+    const affordable = Math.floor(spendable / COST_PER_MARKET_SOL);
+    if (affordable < 1) return MAX_DURATION_SECS;
+    const cadence = Math.max(BUDGET_UNTIL - now, 3600) / affordable; // seconds between creations we can afford
+    const d = Math.ceil((cadence + ROLL_OVERLAP_SECS) / 300) * 300;
+    return Math.min(MAX_DURATION_SECS, Math.max(cfg.durationSecs, d));
+  };
+
+  /** Top up the builder's mUSDC (seed liquidity) from the pm-AMM faucet: 1,000 per wallet per hour. */
+  const topUpUsdc = async () => {
+    if (!net.faucetUrl || net.name !== "devnet") return;
+    const ata = getAssociatedTokenAddressSync(net.usdcMint, kp.publicKey);
+    const bal = await conn.getTokenAccountBalance(ata).then((b) => Number(b.value.uiAmount ?? 0)).catch(() => 0);
+    if (bal >= cfg.seedUsdc * 2) return;
+    try {
+      const r = await fetch(net.faucetUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: kp.publicKey.toBase58() }) });
+      log(`mUSDC ${bal.toFixed(0)} low, faucet → ${r.status} ${(await r.text()).slice(0, 120)}`);
+    } catch (e) {
+      log(`faucet error: ${(e as Error).message}`);
+    }
+  };
+
+  /** Markets seen unresolved at the last pass; the loop watches their expiry closely. */
+  let watchList: { pda: PublicKey; spec: NonNullable<ReturnType<typeof decodeName>>; endTs: number }[] = [];
+  const held = new Set<string>();
+  const reclaimAttempts = new Map<string, number>();
+
+  /** One settlement attempt. Returns what happened so the fast watcher knows whether to keep polling. */
+  const tryResolve = async (pda: PublicKey, spec: NonNullable<ReturnType<typeof decodeName>>, endTs: number): Promise<"resolved" | "waiting" | "held" | "error"> => {
+    let px: PricePoint;
+    try {
+      px = await prices.latest(spec.asset);
+    } catch (e) {
+      log(`oracle error for ${spec.asset}: ${(e as Error).message}`);
+      return "error";
+    }
+    const observedAt = Math.floor(Date.now() / 1000);
+    const d = decideSettlement(px, spec.strike, endTs, observedAt);
+    if (d.action === "wait") {
+      log(`waiting: ${spec.asset} price not yet published after expiry (${px.publishTime} < ${endTs})`);
+      return "waiting";
+    }
+    if (d.action === "hold") {
+      const key = pda.toBase58();
+      if (!held.has(key)) {
+        held.add(key);
+        appendJsonl("holds.jsonl", { market: key, question: humanQuestion(spec), endTs, publishTime: px.publishTime, lagSecs: d.lagSecs, maxLagSecs: MAX_RESOLVE_LAG_SECS, heldAt: new Date().toISOString() });
+        log(`HOLD ${key}: first usable ${spec.asset} publish is ${d.lagSecs}s after expiry (> ${MAX_RESOLVE_LAG_SECS}s). Not resolving. Set ALLOW_LATE_RESOLVE=1 and restart to settle it anyway.`);
+      }
+      return "held";
+    }
+    try {
+      const sig = await withRetry(async () => {
+        // re-check on every attempt: a previous attempt may have landed even though it errored client-side
+        const cur = await client.fetchMarket(pda);
+        if (cur?.resolved) return "already-resolved";
+        return client.send.resolveMarket(pda, d.side);
+      }, { label: `resolve ${spec.asset}`, log });
+      const row = {
+        market: pda.toBase58(), question: humanQuestion(spec), strike: spec.strike, endTs, settlePrice: px.price, conf: px.conf, publishTime: px.publishTime,
+        lagSecs: d.lagSecs, lateFlag: d.lateFlag, observedAt: new Date(observedAt * 1000).toISOString(), observeDelaySecs: d.observeDelaySecs, promptObservation: d.promptObservation,
+        source: px.source, feed: PYTH_FEEDS[spec.asset].toBase58(), side: d.side, sig,
+      };
+      appendJsonl("resolutions.jsonl", row);
+      log(`resolved ${spec.asset}>${spec.strike} → ${d.side.toUpperCase()} at ${px.price.toFixed(4)} (publish +${d.lagSecs}s after expiry, observed ${d.observeDelaySecs}s after publish${d.promptObservation ? "" : ", NOT prompt"}) ${sig}`);
+      return "resolved";
+    } catch (e) {
+      log(`resolve failed ${pda.toBase58()}: ${(e as Error).message}`);
+      return "error";
+    }
+  };
+
+  /** Sleep until the market expires, then poll the feed every FAST_POLL_SECS until the first post-expiry update is seen. */
+  const fastWatch = async (w: (typeof watchList)[number]) => {
+    const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    while (Date.now() / 1000 < w.endTs) await sleepMs(Math.min(1000, Math.max(50, (w.endTs - Date.now() / 1000) * 1000)));
+    while (Date.now() / 1000 < w.endTs + FAST_WATCH_MAX_SECS) {
+      const r = await tryResolve(w.pda, w.spec, w.endTs);
+      if (r === "resolved" || r === "held") break;
+      await sleepMs(FAST_POLL_SECS * 1000);
+    }
+    watchList = watchList.filter((x) => !x.pda.equals(w.pda));
+  };
+
+  const pass = async () => {
+    const sol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
+    const now = Math.floor(Date.now() / 1000);
+    const all = await fetchMine();
+    const mine = all
+      .filter((m) => m.account.authority.equals(kp.publicKey))
+      .map((m) => ({ pda: m.publicKey as PublicKey, acc: m.account, spec: decodeName(nameFromBytes(m.account.name)) }))
+      .filter((m) => m.spec !== null);
+
+    // 1) resolve expired markets from the oracle (first observed post-expiry publish; hold if it is too late)
+    const unresolved = mine.filter((m) => !m.acc.resolved);
+    for (const m of unresolved.filter((m) => m.acc.endTs.toNumber() <= now)) await tryResolve(m.pda, m.spec!, m.acc.endTs.toNumber());
+    watchList = unresolved.map((m) => ({ pda: m.pda, spec: m.spec!, endTs: m.acc.endTs.toNumber() }));
+
+    // 1b) take the seed liquidity back from settled markets (claimLpResiduals, then claimWinnings on the builder's own tokens).
+    // A market is only marked done when both steps succeeded or the program rejected them for good (nothing to claim);
+    // a transient failure leaves it on the retry list.
+    const doneFile = path.join(STATE_DIR, "reclaimed.json");
+    const done: string[] = fs.existsSync(doneFile) ? JSON.parse(fs.readFileSync(doneFile, "utf8")) : [];
+    for (const m of mine.filter((m) => m.acc.resolved && !done.includes(m.pda.toBase58()) && (reclaimAttempts.get(m.pda.toBase58()) ?? 0) < MAX_RECLAIM_ATTEMPTS).slice(0, 5)) {
+      const key = m.pda.toBase58();
+      const step = async (label: string, fn: () => Promise<string>): Promise<StepResult & { sig: string }> => {
+        try { return { ok: true, sig: await withRetry(fn, { label, log }) }; } catch (e) { return { ok: false, sig: "", error: (e as Error).message }; }
+      };
+      const lp = await step("lp residuals", () => client.send.claimLpResiduals(m.pda) as Promise<string>);
+      const claim = await step("builder claim", () => client.send.claimWinnings(m.pda) as Promise<string>);
+      const fin = reclaimFinished(lp, claim);
+      appendJsonl("reclaims.jsonl", { market: key, lpResidualsSig: lp.sig, claimSig: claim.sig, lpStatus: fin.lpStatus, claimStatus: fin.claimStatus, done: fin.done, at: new Date().toISOString() });
+      if (fin.done) {
+        done.push(key);
+        fs.mkdirSync(STATE_DIR, { recursive: true });
+        fs.writeFileSync(doneFile + ".tmp", JSON.stringify(done));
+        fs.renameSync(doneFile + ".tmp", doneFile); // atomic replace
+        log(`reclaimed seed liquidity from ${key} ${claim.sig} (lp: ${fin.lpStatus}; claim: ${fin.claimStatus})`);
+      } else {
+        const n = (reclaimAttempts.get(key) ?? 0) + 1;
+        reclaimAttempts.set(key, n);
+        log(`reclaim NOT finished for ${key} (attempt ${n}/${MAX_RECLAIM_ATTEMPTS}; lp: ${fin.lpStatus}; claim: ${fin.claimStatus}) — will retry next pass`);
+      }
+    }
+
+    // 2) top up open markets per asset
+    for (const asset of cfg.assets) {
+      const open = mine.filter((m) => m.spec!.asset === asset && !m.acc.resolved && m.acc.endTs.toNumber() > now + ROLL_OVERLAP_SECS);
+      const durationSecs = effectiveDuration(sol);
+      for (let i = open.length; i < cfg.marketsPerAsset; i++) {
+        if (sol < 0.06 || (BUDGET_UNTIL && sol < RESERVE_SOL * 0.5)) {
+          log(`low SOL (${sol.toFixed(3)}) — skipping market creation; fund ${kp.publicKey.toBase58()}`);
+          break;
+        }
+        const px = await prices.latest(asset);
+        const age = Math.floor(Date.now() / 1000) - px.publishTime;
+        if (age > MAX_CREATE_STALENESS_SECS) {
+          log(`skip ${asset}: oracle price is ${age}s old (feed not fresh enough to settle against)`);
+          break;
+        }
+        const strike = roundStrike(px.price);
+        const strikeDp = strike;
+        try {
+          const r = await withRetry(async () => {
+            // A previous attempt may have landed even though it errored client-side: reuse a market we just opened
+            // for this asset instead of creating a duplicate.
+            const t = Math.floor(Date.now() / 1000);
+            const fresh = (await fetchMine()).find((x) => {
+              const sp = decodeName(nameFromBytes(x.account.name));
+              return x.account.authority.equals(kp.publicKey) && sp?.asset === asset && !x.account.resolved && x.account.endTs.toNumber() > t + durationSecs - ROLL_OVERLAP_SECS - 180;
+            });
+            if (fresh) return { marketId: fresh.account.marketId.toNumber(), marketPda: (fresh.publicKey as PublicKey).toBase58(), signature: "existing", name: nameFromBytes(fresh.account.name) };
+            const settleTs = t + durationSecs;
+            await topUpUsdc();
+            const name = encodeName({ asset, strike: strikeDp, settleTs });
+            const out = await client.send.createMarket({ name, durationSecs, initialPriceBps: 5000, depositUsdc: cfg.seedUsdc });
+            return { ...out, name };
+          }, { label: `create ${asset}`, log });
+          appendJsonl("markets.jsonl", { ...r, asset, strike, durationSecs, solBefore: sol, spot: px.price, network: net.name, createdAt: new Date().toISOString() });
+          const solAfter = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
+          log(`created ${r.name} → ${r.marketPda} (id ${r.marketId}) · ${durationSecs}s · spent ${(sol - solAfter).toFixed(4)} SOL · balance ${solAfter.toFixed(3)} · tx ${r.signature}`);
+        } catch (e) {
+          log(`create gave up for ${asset}: ${(e as Error).message.split("\n")[0]} — will retry next pass`);
+        }
+      }
+    }
+  };
+
+  let failures = 0;
+  do {
+    try {
+      await pass();
+      failures = 0;
+    } catch (e) {
+      failures++;
+      log(`pass error (${failures} in a row):`, (e as Error).message.split("\n")[0]);
+    }
+    // back off the whole loop when the RPC is unhappy (devnet 429s), up to 5 min
+    const waitSecs = Math.min(300, cfg.intervalSecs * 2 ** Math.min(failures, 5));
+    if (!once) {
+      // sleep in short slices; when a watched market is due to expire before the next pass, wake at expiry and poll fast
+      const until = Date.now() + waitSecs * 1000;
+      while (Date.now() < until) {
+        const next = watchList.filter((w) => !held.has(w.pda.toBase58())).sort((a, b) => a.endTs - b.endTs)[0];
+        if (next && next.endTs * 1000 <= until) { await fastWatch(next); continue; }
+        await new Promise((r) => setTimeout(r, Math.min(2000, Math.max(50, until - Date.now()))));
+      }
+    }
+  } while (!once);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(e instanceof LockHeldError ? LOCK_HELD_EXIT_CODE : 1);
+});

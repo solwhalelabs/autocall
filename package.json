@@ -1,0 +1,45 @@
+{
+  "name": "autocall",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Self-resolving crypto price prediction markets on Solana, built on the pm-AMM (Paradigm) engine. Pyth-resolved, one-tap burner trading.",
+  "author": "SolWhale Labs (https://github.com/solwhalelabs)",
+  "license": "MIT",
+  "scripts": {
+    "localnet": "bash scripts/localnet.sh",
+    "localnet:setup": "tsx scripts/localnet-setup.ts",
+    "keeper": "tsx src/keeper.ts",
+    "keeper:once": "tsx src/keeper.ts --once",
+    "price": "tsx scripts/price.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "local-faucet": "tsx scripts/local-faucet.ts",
+    "smoke": "tsx scripts/player-smoke.ts",
+    "test:retry": "tsx scripts/retry-test.ts",
+    "build:pages": "npm --prefix web run build:pages",
+    "test": "npm run test:unit && npm run test:retry",
+    "test:unit": "tsx --test test/unit.test.ts test/oracle-validate.test.ts test/markets.test.ts test/lock.test.ts test/keeper-script.test.ts test/duplicates.test.ts test/secret-scan.test.ts test/wallet-status.test.ts test/web-index.test.ts",
+    "test:lifecycle": "tsx --test --test-force-exit --test-concurrency=1 test/lifecycle.localnet.test.ts",
+    "verify:proof": "tsx scripts/verify-devnet-proof.ts"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "^1.0.1",
+    "@pm-amm/sdk": "^0.2.0",
+    "@solana/spl-token": "^0.4.14",
+    "@solana/web3.js": "^1.98.4",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "@anchor-lang/core": {
+      "toml": "5.0.1"
+    },
+    "jayson": {
+      "uuid": "11.1.1",
+      "stream-json": "3.9.0"
+    }
+  }
+}
