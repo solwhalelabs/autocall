@@ -18,7 +18,7 @@ The demo uses a devnet-only burner wallet. After judging, AutoCall moves to its 
 **Devnet proof (transactions checked against the Solana devnet RPC):** [docs/DEVNET-PROOF.md](docs/DEVNET-PROOF.md)
 **Settlement log:** [SETTLEMENTS.jsonl](SETTLEMENTS.jsonl) · **Stats snapshot:** [web/public/stats.json](web/public/stats.json)
 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-**Static review status (Quick security review; not a full audit; no guarantee that the code is safe):** [docs/STATIC-REVIEW-STATUS.md](docs/STATIC-REVIEW-STATUS.md)
+**Static review status (this is not an independent review):** [docs/STATIC-REVIEW-STATUS.md](docs/STATIC-REVIEW-STATUS.md)
 **Hackathon form draft (not submitted):** [SUBMISSION.md](SUBMISSION.md)
 **Technical walkthrough (~2 min 42 s):** [docs/autocall-technical.mp4](docs/autocall-technical.mp4)
 **Pitch video (~2 min 34 s):** [docs/autocall-pitch.mp4](docs/autocall-pitch.mp4)
@@ -151,7 +151,7 @@ Cluster-pinned accounts:
 - The Spark faucet may not drip devnet SOL except during events. Players can be blocked from trading until they get SOL from another faucet, and that faucet asks for a human check, so a brand-new visitor cannot complete a first trade with no extra step. The UI shows the burner address and a link to faucet.solana.com in that case, and the trade buttons are disabled until the wallet can pay the fee.
 - Devnet RPC rate limits (HTTP 429) can make the app feel broken. The web app polls every 15 s and pauses when the tab is hidden.
 - The keeper is a long-running process on a host machine. If it stops, markets will not open or settle until it is started again. Builder keypairs are gitignored and must never be committed.
-- Quick security review; not a full audit; no guarantee that the code is safe. An automated static review found no exposed secrets and listed open items; each item's status is in [docs/STATIC-REVIEW-STATUS.md](docs/STATIC-REVIEW-STATUS.md). Pyth account validation (owner, feed id, verification level, confidence and future-skew checks) is now done in the keeper and web app. Prices in the log are still keeper-attested and there is no on-chain resolver yet.
+- This is not an independent review; use at your own risk. An automated static review found no exposed secrets and listed open items; each item's status is in [docs/STATIC-REVIEW-STATUS.md](docs/STATIC-REVIEW-STATUS.md). Pyth account validation (owner, feed id, verification level, confidence and future-skew checks) is now done in the keeper and web app. Prices in the log are still keeper-attested and there is no on-chain resolver yet.
 - **Informed late trading.** The pm-AMM price follows trades, not spot, so anyone watching the Pyth price can buy the cheap side shortly before expiry; the seed LP (the builder) bears that. Harmless with test tokens, but it means trade and volume numbers are not organic demand.
 - **Keeper after the deadline.** The keeper's SOL budget is planned to last until `BUDGET_UNTIL` (15 Dec 23:00 Asia/Nicosia, the end of judging); judges who run the app after that time may see "No open markets right now".
 - Published stats can lag the live chain until `scripts/stats.ts` is run again. See the snapshot below.

@@ -1,6 +1,6 @@
 # Static review (automated assistant, 28 Nov 2026): status of each finding
 
-A static, read-only review by an automated assistant (Quick security review; not a full audit; no guarantee that the code is safe; pm-AMM itself was not reviewed) found 0 critical, 0 high, 2 medium, 7 low and 5 informational items at `624fd16`. No exposed secrets were found. Status of each item:
+A static, read-only review by an automated assistant (this is not an independent review; use at your own risk; pm-AMM itself was not reviewed) found 0 critical, 0 high, 2 medium, 7 low and 5 informational items at `624fd16`. No exposed secrets were found. Status of each item:
 
 | Item | Status |
 |---|---|
