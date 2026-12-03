@@ -1,7 +1,8 @@
 /**
  * AutoCall keeper: keeps a rolling set of "Will <ASSET> be above $X at <time>?" pm-AMM markets
  * open, and resolves each one from Pyth after it expires (first post-expiry update the keeper observes; held if later than
- * MAX_RESOLVE_LAG_SECS). No human resolver in the loop.
+ * MAX_RESOLVE_LAG_SECS). No human resolver in the loop. Settlement runs in its own watcher loop, apart from the pass that
+ * opens markets and reclaims seed liquidity.
  *
  *   npm run keeper          # loop forever
  *   npm run keeper:once     # one pass (create missing + resolve expired), then exit
@@ -17,6 +18,7 @@ import { makeSource, PricePoint } from "./oracle";
 import { parseOracleMaxFutureSkewSecs } from "./pyth-validate";
 import { withRetry } from "./retry";
 import { timedFetch, withDeadline } from "./deadline";
+import { runWatcher } from "./watcher";
 import { parseBudgetUntil, parseNumberEnv } from "./env";
 import { acquireLock, LockHeldError, LOCK_HELD_EXIT_CODE } from "./lock";
 import { decodeName, encodeName, humanQuestion, nameFromBytes } from "./markets";
@@ -27,8 +29,10 @@ const MARKET_ACCOUNT_SIZE = 443;
 const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 /** While a market is about to expire / waiting for its first post-expiry publish, poll the feed this often. */
 const FAST_POLL_SECS = parseNumberEnv("FAST_POLL_SECS", process.env.FAST_POLL_SECS, 2, { min: 1, max: 60, integer: true });
-/** Give up one fast-watch round after this long past expiry (the normal pass will pick the market up again). */
-const FAST_WATCH_MAX_SECS = MAX_RESOLVE_LAG_SECS + 30;
+/** A pass slower than this is logged, so a stalled loop shows up in the log (it used to be silent). */
+const SLOW_PASS_SECS = 60;
+/** A market first checked more than this long after expiry is logged as a late check. */
+const LATE_CHECK_SECS = 30;
 /** Give up retrying one market's seed reclaim after this many failed passes (until the keeper restarts). */
 const MAX_RECLAIM_ATTEMPTS = 20;
 /** Don't open a market on an asset whose feed is stale (devnet BTC/ETH push feeds update rarely). */
@@ -112,10 +116,27 @@ async function main() {
     }
   };
 
-  /** Markets seen unresolved at the last pass; the loop watches their expiry closely. */
+  /** Markets seen unresolved at the last pass; the settlement watcher polls each one from its expiry. */
   let watchList: { pda: PublicKey; spec: NonNullable<ReturnType<typeof decodeName>>; endTs: number }[] = [];
   const held = new Set<string>();
   const reclaimAttempts = new Map<string, number>();
+  /** Markets with a settlement attempt in flight (the watcher and the pass must not both send one). */
+  const inFlight = new Set<string>();
+  /** Markets already checked once after expiry (to log late first checks). */
+  const checked = new Set<string>();
+
+  /** tryResolve, at most one at a time per market; logs when the first check after expiry comes late. */
+  const settleOnce = async (pda: PublicKey, spec: NonNullable<ReturnType<typeof decodeName>>, endTs: number): Promise<"resolved" | "waiting" | "held" | "error" | "busy"> => {
+    const key = pda.toBase58();
+    if (inFlight.has(key)) return "busy";
+    if (!checked.has(key)) {
+      checked.add(key);
+      const late = Math.floor(Date.now() / 1000) - endTs;
+      if (late > LATE_CHECK_SECS) log(`late check: ${key} first checked ${late}s after expiry`);
+    }
+    inFlight.add(key);
+    try { return await tryResolve(pda, spec, endTs); } finally { inFlight.delete(key); }
+  };
 
   /** One settlement attempt. Returns what happened so the fast watcher knows whether to keep polling. */
   const tryResolve = async (pda: PublicKey, spec: NonNullable<ReturnType<typeof decodeName>>, endTs: number): Promise<"resolved" | "waiting" | "held" | "error"> => {
@@ -173,18 +194,6 @@ async function main() {
     }
   };
 
-  /** Sleep until the market expires, then poll the feed every FAST_POLL_SECS until the first post-expiry update is seen. */
-  const fastWatch = async (w: (typeof watchList)[number]) => {
-    const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    while (Date.now() / 1000 < w.endTs) await sleepMs(Math.min(1000, Math.max(50, (w.endTs - Date.now() / 1000) * 1000)));
-    while (Date.now() / 1000 < w.endTs + FAST_WATCH_MAX_SECS) {
-      const r = await tryResolve(w.pda, w.spec, w.endTs);
-      if (r === "resolved" || r === "held") break;
-      await sleepMs(FAST_POLL_SECS * 1000);
-    }
-    watchList = watchList.filter((x) => !x.pda.equals(w.pda));
-  };
-
   const pass = async () => {
     const sol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
     const now = Math.floor(Date.now() / 1000);
@@ -196,7 +205,7 @@ async function main() {
 
     // 1) resolve expired markets from the oracle (first observed post-expiry publish; hold if it is too late)
     const unresolved = mine.filter((m) => !m.acc.resolved);
-    for (const m of unresolved.filter((m) => m.acc.endTs.toNumber() <= now)) await tryResolve(m.pda, m.spec!, m.acc.endTs.toNumber());
+    for (const m of unresolved.filter((m) => m.acc.endTs.toNumber() <= now)) await settleOnce(m.pda, m.spec!, m.acc.endTs.toNumber());
     watchList = unresolved.map((m) => ({ pda: m.pda, spec: m.spec!, endTs: m.acc.endTs.toNumber() }));
 
     // 1b) take the seed liquidity back from settled markets (claimLpResiduals, then claimWinnings on the builder's own tokens).
@@ -269,8 +278,20 @@ async function main() {
     }
   };
 
+  if (!once) {
+    // settlement watcher (src/watcher.ts): its own loop, so a slow pass cannot delay settlement
+    void runWatcher({
+      list: () => watchList.map((w) => ({ ...w, key: w.pda.toBase58() })),
+      done: (w) => { watchList = watchList.filter((x) => !x.pda.equals(w.pda)); },
+      isHeld: (key) => held.has(key),
+      settle: (w) => settleOnce(w.pda, w.spec, w.endTs),
+      pollMs: FAST_POLL_SECS * 1000,
+      log,
+    });
+  }
   let failures = 0;
   do {
+    const started = Date.now();
     try {
       await pass();
       failures = 0;
@@ -278,17 +299,11 @@ async function main() {
       failures++;
       log(`pass error (${failures} in a row):`, (e as Error).message.split("\n")[0]);
     }
-    // back off the whole loop when the RPC is unhappy (devnet 429s), up to 5 min
+    const tookSecs = Math.round((Date.now() - started) / 1000);
+    if (tookSecs > SLOW_PASS_SECS) log(`slow pass: ${tookSecs}s`);
+    // back off the whole loop when the RPC is unhappy (devnet 429s), up to 5 min; the watcher keeps settling meanwhile
     const waitSecs = Math.min(300, cfg.intervalSecs * 2 ** Math.min(failures, 5));
-    if (!once) {
-      // sleep in short slices; when a watched market is due to expire before the next pass, wake at expiry and poll fast
-      const until = Date.now() + waitSecs * 1000;
-      while (Date.now() < until) {
-        const next = watchList.filter((w) => !held.has(w.pda.toBase58())).sort((a, b) => a.endTs - b.endTs)[0];
-        if (next && next.endTs * 1000 <= until) { await fastWatch(next); continue; }
-        await new Promise((r) => setTimeout(r, Math.min(2000, Math.max(50, until - Date.now()))));
-      }
-    }
+    if (!once) await new Promise((r) => setTimeout(r, waitSecs * 1000));
   } while (!once);
 }
 
