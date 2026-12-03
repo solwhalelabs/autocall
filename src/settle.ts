@@ -18,6 +18,19 @@ export const ALLOW_LATE_RESOLVE = parseFlagEnv("ALLOW_LATE_RESOLVE", process.env
 /** An observation made within this many seconds of the update's publishTime counts as "prompt" (the keeper was watching). */
 export const PROMPT_OBSERVE_SECS = 20;
 
+/**
+ * The question players see ("... at HH:MM UTC") comes from the settle time in the market name, but the program and the
+ * keeper settle at the on-chain endTs. If the two disagree by more than this, the keeper holds the market instead of
+ * resolving it (measured skew on devnet: 0-3 s, from creation latency). Same limit as src/risk.ts.
+ */
+export const MAX_NAME_END_SKEW_SECS = 60;
+
+/** Seconds between the on-chain endTs and the settle time in the name, or null when they agree within `maxSkew`. */
+export function nameEndSkew(nameSettleTs: number, endTs: number, maxSkew = MAX_NAME_END_SKEW_SECS): number | null {
+  const skew = endTs - nameSettleTs;
+  return Number.isFinite(skew) && Math.abs(skew) <= maxSkew ? null : skew;
+}
+
 export interface PxLike { price: number; publishTime: number }
 
 export type SettleDecision =

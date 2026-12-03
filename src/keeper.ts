@@ -19,7 +19,7 @@ import { withRetry } from "./retry";
 import { parseBudgetUntil, parseNumberEnv } from "./env";
 import { acquireLock, LockHeldError, LOCK_HELD_EXIT_CODE } from "./lock";
 import { decodeName, encodeName, humanQuestion, nameFromBytes } from "./markets";
-import { MAX_RESOLVE_LAG_SECS, ALLOW_LATE_RESOLVE, decideSettlement, reclaimFinished, StepResult } from "./settle";
+import { MAX_RESOLVE_LAG_SECS, MAX_NAME_END_SKEW_SECS, ALLOW_LATE_RESOLVE, decideSettlement, nameEndSkew, reclaimFinished, StepResult } from "./settle";
 
 const MARKET_ACCOUNT_SIZE = 443;
 /** Solana devnet genesis hash; the keeper refuses to send transactions to any other cluster when NETWORK=devnet. */
@@ -113,6 +113,17 @@ async function main() {
 
   /** One settlement attempt. Returns what happened so the fast watcher knows whether to keep polling. */
   const tryResolve = async (pda: PublicKey, spec: NonNullable<ReturnType<typeof decodeName>>, endTs: number): Promise<"resolved" | "waiting" | "held" | "error"> => {
+    // the question players saw must be the one that settles: hold if the name's settle time and the on-chain endTs disagree
+    const skew = nameEndSkew(spec.settleTs, endTs);
+    if (skew !== null) {
+      const key = pda.toBase58();
+      if (!held.has(key)) {
+        held.add(key);
+        appendJsonl("holds.jsonl", { market: key, reason: "name-endts-mismatch", question: humanQuestion(spec), nameSettleTs: spec.settleTs, endTs, skewSecs: skew, maxSkewSecs: MAX_NAME_END_SKEW_SECS, heldAt: new Date().toISOString() });
+        log(`HOLD ${key}: name settle time ${spec.settleTs} and on-chain endTs ${endTs} differ by ${skew}s (> ${MAX_NAME_END_SKEW_SECS}s). Not resolving; ALLOW_LATE_RESOLVE does not override this.`);
+      }
+      return "held";
+    }
     let px: PricePoint;
     try {
       px = await prices.latest(spec.asset);
@@ -130,7 +141,7 @@ async function main() {
       const key = pda.toBase58();
       if (!held.has(key)) {
         held.add(key);
-        appendJsonl("holds.jsonl", { market: key, question: humanQuestion(spec), endTs, publishTime: px.publishTime, lagSecs: d.lagSecs, maxLagSecs: MAX_RESOLVE_LAG_SECS, heldAt: new Date().toISOString() });
+        appendJsonl("holds.jsonl", { market: key, reason: "late-publish", question: humanQuestion(spec), endTs, publishTime: px.publishTime, lagSecs: d.lagSecs, maxLagSecs: MAX_RESOLVE_LAG_SECS, heldAt: new Date().toISOString() });
         log(`HOLD ${key}: first usable ${spec.asset} publish is ${d.lagSecs}s after expiry (> ${MAX_RESOLVE_LAG_SECS}s). Not resolving. Set ALLOW_LATE_RESOLVE=1 and restart to settle it anyway.`);
       }
       return "held";

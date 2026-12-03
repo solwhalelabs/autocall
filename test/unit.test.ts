@@ -6,7 +6,7 @@ import { decodeName, encodeName, humanQuestion, nameFromBytes } from "../src/mar
 import { quoteSwap, minOutput, marketState } from "../src/pm-amm-helpers";
 import { patchPriceUpdate, snapshotData, FEEDS } from "./helpers";
 import { BN } from "@anchor-lang/core";
-import { decideSettlement, reclaimFinished, isProgramRejection } from "../src/settle";
+import { decideSettlement, reclaimFinished, isProgramRejection, nameEndSkew, MAX_NAME_END_SKEW_SECS } from "../src/settle";
 
 test("decodes the real devnet SOL/USD PriceUpdateV2 snapshot", () => {
   const d = decodePriceUpdateV2(snapshotData());
@@ -99,4 +99,14 @@ test("a deliberate program rejection (nothing to claim) counts as finished", () 
   const r = reclaimFinished(nothing, { ok: true });
   assert.equal(r.done, true); assert.match(r.lpStatus, /^rejected/);
   assert.equal(reclaimFinished(nothing, { ok: false, error: "fetch failed" }).done, false, "one transient failure keeps it on the list");
+});
+
+// ---- name / endTs agreement before resolving ------------------------------------------------------------------------
+test("the keeper only resolves when the name's settle time matches the on-chain endTs", () => {
+  assert.equal(MAX_NAME_END_SKEW_SECS, 60);
+  for (const d of [0, 1, 3, 60, -60]) assert.equal(nameEndSkew(1_800_000_000, 1_800_000_000 + d), null, String(d));
+  assert.equal(nameEndSkew(1_800_000_000, 1_800_000_061), 61);
+  assert.equal(nameEndSkew(1_800_000_000, 1_799_996_400), -3600);
+  assert.equal(nameEndSkew(1_800_000_000, NaN), NaN, "a non-number is never treated as matching");
+  assert.equal(nameEndSkew(1_800_000_000, 1_800_000_100, 120), null, "limit is a parameter");
 });

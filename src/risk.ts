@@ -8,6 +8,7 @@
 import type { MarketAccount } from "@pm-amm/sdk";
 import { decodeName } from "./markets";
 import { marketState, quoteSwap } from "./pm-amm-helpers";
+import { MAX_NAME_END_SKEW_SECS } from "./settle";
 
 export type Severity = "high" | "warn" | "info";
 export interface RiskFlag { code: string; severity: Severity; message: string }
@@ -52,7 +53,7 @@ export interface RiskLimits {
 }
 
 export const DEFAULT_LIMITS: RiskLimits = {
-  maxNameEndSkewSecs: 60,
+  maxNameEndSkewSecs: MAX_NAME_END_SKEW_SECS,
   maxResolveLagSecs: 300,
   maxOracleAgeSecs: 120,
   wideConfRatio: 0.01,
