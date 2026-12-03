@@ -32,9 +32,9 @@ test("a healthy open market has no flags", () => {
 
 test("name / endTs mismatch is high; a few seconds of creation latency is not", () => {
   const now = T - 3000;
-  assert.deepEqual(assessMarket(open({ endTs: T + 180 }), px(70.9, now), now), []);
-  assert.deepEqual(assessMarket(open({ endTs: T - 180 }), px(70.9, now), now), []);
-  const f = assessMarket(open({ endTs: T + 181 }), px(70.9, now), now);
+  assert.deepEqual(assessMarket(open({ endTs: T + 60 }), px(70.9, now), now), []);
+  assert.deepEqual(assessMarket(open({ endTs: T - 60 }), px(70.9, now), now), []);
+  const f = assessMarket(open({ endTs: T + 61 }), px(70.9, now), now);
   assert.deepEqual(codes(f), ["name-endts-mismatch"]);
   assert.equal(worstSeverity(f), "high");
   assert.equal(codes(assessMarket(open({ endTs: T + 3600 }), px(70.9, now), now, { maxNameEndSkewSecs: 3600 })).length, 0, "limit is configurable");
@@ -129,4 +129,14 @@ test("viewFromAccount reads endTs, resolved and a 50/50 price from the account",
   assert.equal(v.endTs, T + 4); assert.equal(v.resolved, false);
   assert.ok(Math.abs(v.yesPrice - 0.5) < 1e-9);
   assert.equal(typeof v.buyImpactBps, "number");
+});
+
+test("risk-report CLI arguments are validated", async () => {
+  const { parseArgs } = await import("../scripts/risk-report");
+  assert.deepEqual(parseArgs([]), { resolved: 3, json: false });
+  assert.deepEqual(parseArgs(["--authority", "C3cL9wmWG62cgpSSYvJNucfMz24dtWFHAn75CDVE1Rg", "--resolved", "0", "--json", "--fail-on", "warn"]),
+    { authority: "C3cL9wmWG62cgpSSYvJNucfMz24dtWFHAn75CDVE1Rg", resolved: 0, json: true, failOn: "warn" });
+  for (const bad of [["--authority"], ["--authority", "xyz"], ["--resolved", "-1"], ["--resolved", "1e3"], ["--fail-on", "medium"], ["--bogus"], ["--authority", "--json"]]) {
+    assert.throws(() => parseArgs(bad), Error, bad.join(" "));
+  }
 });

@@ -28,7 +28,7 @@ export interface MarketView {
 export interface OracleView { price: number; conf: number; publishTime: number }
 
 export interface RiskLimits {
-  /** The settle time written in the name may differ from the on-chain endTs by at most this (creation latency). */
+  /** The settle time written in the name may differ from the on-chain endTs by at most this (creation latency; 0-3 s measured on 119 devnet markets). */
   maxNameEndSkewSecs: number;
   /** An expired market still unresolved after this long is overdue (the keeper holds publishes later than this). */
   maxResolveLagSecs: number;
@@ -52,7 +52,7 @@ export interface RiskLimits {
 }
 
 export const DEFAULT_LIMITS: RiskLimits = {
-  maxNameEndSkewSecs: 180,
+  maxNameEndSkewSecs: 60,
   maxResolveLagSecs: 300,
   maxOracleAgeSecs: 120,
   wideConfRatio: 0.01,
