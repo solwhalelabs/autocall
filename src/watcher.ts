@@ -45,3 +45,18 @@ export async function runWatcher<W extends Watched>(o: WatcherOpts<W>): Promise<
     }
   }
 }
+
+/**
+ * After a market is settled (live or recovered) or is already resolved on chain, it must leave the watch list and not
+ * be settled again from the live feed. Clearing only the late-publish hold is not enough: the watcher would see the
+ * market, read the now-late live feed, and hold it again.
+ */
+export function markSettled<W extends { key: string }>(list: W[], finished: Set<string>, key: string): W[] {
+  finished.add(key);
+  return list.filter((w) => w.key !== key);
+}
+
+/** Skip live-feed settlement when the market is held or has already been settled. */
+export function skipLiveSettle(key: string, held: Set<string>, finished: Set<string>): boolean {
+  return held.has(key) || finished.has(key);
+}

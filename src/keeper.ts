@@ -18,7 +18,7 @@ import { makeSource, PricePoint } from "./oracle";
 import { parseOracleMaxFutureSkewSecs } from "./pyth-validate";
 import { withRetry } from "./retry";
 import { timedFetch, withDeadline } from "./deadline";
-import { runWatcher } from "./watcher";
+import { runWatcher, markSettled, skipLiveSettle } from "./watcher";
 import { parseBudgetUntil, parseNumberEnv } from "./env";
 import { acquireLock, LockHeldError, LOCK_HELD_EXIT_CODE } from "./lock";
 import { decodeName, encodeName, humanQuestion, nameFromBytes } from "./markets";
@@ -126,6 +126,13 @@ async function main() {
   const inFlight = new Set<string>();
   /** Markets already checked once after expiry (to log late first checks). */
   const checked = new Set<string>();
+  /** Markets already settled (live or recovered) or found resolved on chain: do not read the live feed or hold them again. */
+  const finished = new Set<string>();
+  const markMarketSettled = (key: string) => {
+    watchList = markSettled(watchList.map((w) => ({ ...w, key: w.pda.toBase58() })), finished, key).map((w) => ({ pda: w.pda, spec: w.spec, endTs: w.endTs }));
+    recovery.delete(key);
+    held.delete(key);
+  };
   /**
    * Markets held for "late-publish" (the keeper first looked too late), waiting for recovery from the Pyth update history.
    * In memory: after a restart the next look at a held market holds it again and queues it again.
@@ -144,6 +151,7 @@ async function main() {
   /** tryResolve, at most one at a time per market; logs when the first check after expiry comes late. */
   const settleOnce = async (pda: PublicKey, spec: NonNullable<ReturnType<typeof decodeName>>, endTs: number): Promise<"resolved" | "waiting" | "held" | "error" | "busy"> => {
     const key = pda.toBase58();
+    if (finished.has(key)) return "resolved";
     if (inFlight.has(key)) return "busy";
     if (!checked.has(key)) {
       checked.add(key);
@@ -157,9 +165,10 @@ async function main() {
   /** One settlement attempt. Returns what happened so the fast watcher knows whether to keep polling. */
   const tryResolve = async (pda: PublicKey, spec: NonNullable<ReturnType<typeof decodeName>>, endTs: number): Promise<"resolved" | "waiting" | "held" | "error"> => {
     // the question players saw must be the one that settles: hold if the name's settle time and the on-chain endTs disagree
+    const key = pda.toBase58();
+    if (finished.has(key)) return "resolved";
     const skew = nameEndSkew(spec.settleTs, endTs);
     if (skew !== null) {
-      const key = pda.toBase58();
       if (!held.has(key)) {
         held.add(key);
         appendJsonl("holds.jsonl", { market: key, reason: "name-endts-mismatch", question: humanQuestion(spec), nameSettleTs: spec.settleTs, endTs, skewSecs: skew, maxSkewSecs: MAX_NAME_END_SKEW_SECS, heldAt: new Date().toISOString() });
@@ -181,7 +190,12 @@ async function main() {
       return "waiting";
     }
     if (d.action === "hold") {
-      const key = pda.toBase58();
+      if (finished.has(key)) return "resolved";
+      try {
+        // a recovery or earlier attempt may have already resolved it; do not hold on the late live feed
+        const cur = await client.fetchMarket(pda);
+        if (cur?.resolved) { markMarketSettled(key); return "resolved"; }
+      } catch { /* still treat as a hold if the re-check fails */ }
       if (!held.has(key)) {
         held.add(key);
         appendJsonl("holds.jsonl", { market: key, reason: "late-publish", question: humanQuestion(spec), endTs, publishTime: px.publishTime, lagSecs: d.lagSecs, maxLagSecs: MAX_RESOLVE_LAG_SECS, heldAt: new Date().toISOString() });
@@ -193,11 +207,12 @@ async function main() {
     try {
       const sig = await sendResolve(pda, d.side, `resolve ${spec.asset}`);
       const row = {
-        market: pda.toBase58(), question: humanQuestion(spec), strike: spec.strike, endTs, settlePrice: px.price, conf: px.conf, publishTime: px.publishTime,
+        market: key, question: humanQuestion(spec), strike: spec.strike, endTs, settlePrice: px.price, conf: px.conf, publishTime: px.publishTime,
         lagSecs: d.lagSecs, lateFlag: d.lateFlag, observedAt: new Date(observedAt * 1000).toISOString(), observeDelaySecs: d.observeDelaySecs, promptObservation: d.promptObservation,
         source: px.source, feed: PYTH_FEEDS[spec.asset].toBase58(), side: d.side, sig,
       };
       appendJsonl("resolutions.jsonl", row);
+      markMarketSettled(key);
       log(`resolved ${spec.asset}>${spec.strike} → ${d.side.toUpperCase()} at ${px.price.toFixed(4)} (publish +${d.lagSecs}s after expiry, observed ${d.observeDelaySecs}s after publish${d.promptObservation ? "" : ", NOT prompt"}) ${sig}`);
       return "resolved";
     } catch (e) {
@@ -242,7 +257,7 @@ async function main() {
         lagSecs: d.lagSecs, lateFlag: false, observedAt: new Date(now * 1000).toISOString(), observeDelaySecs: now - u.publishTime, promptObservation: false,
         source: "pyth-history", pythUpdateTx: u.sig, pythUpdateSlot: u.slot, recoveredFromHold: true, feed, side: d.side, sig,
       });
-      held.delete(key);
+      markMarketSettled(key);
       log(`recovered ${key}: ${r.spec.asset}>${r.spec.strike} → ${d.side.toUpperCase()} at ${u.price.toFixed(4)} (posted update ${u.sig}, publish +${d.lagSecs}s after expiry) ${sig}`);
     } catch (e) {
       const again = r.attempts < MAX_RECOVERY_ATTEMPTS;
@@ -265,7 +280,9 @@ async function main() {
     // 1) resolve expired markets from the oracle (first observed post-expiry publish; hold if it is too late)
     const unresolved = mine.filter((m) => !m.acc.resolved);
     for (const m of unresolved.filter((m) => m.acc.endTs.toNumber() <= now)) await settleOnce(m.pda, m.spec!, m.acc.endTs.toNumber());
-    watchList = unresolved.map((m) => ({ pda: m.pda, spec: m.spec!, endTs: m.acc.endTs.toNumber() }));
+    watchList = unresolved
+      .filter((m) => !finished.has(m.pda.toBase58()))
+      .map((m) => ({ pda: m.pda, spec: m.spec!, endTs: m.acc.endTs.toNumber() }));
 
     // 1a) recovery of held markets from the Pyth update history (two per pass, oldest first)
     for (const [key, r] of [...recovery].sort((a, b) => a[1].endTs - b[1].endTs).slice(0, 2)) {
@@ -348,7 +365,7 @@ async function main() {
     void runWatcher({
       list: () => watchList.map((w) => ({ ...w, key: w.pda.toBase58() })),
       done: (w) => { watchList = watchList.filter((x) => !x.pda.equals(w.pda)); },
-      isHeld: (key) => held.has(key),
+      isHeld: (key) => skipLiveSettle(key, held, finished),
       settle: (w) => settleOnce(w.pda, w.spec, w.endTs),
       pollMs: FAST_POLL_SECS * 1000,
       log,

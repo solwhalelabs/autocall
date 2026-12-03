@@ -1,9 +1,10 @@
 /**
  * Client-side time limits for RPC and transaction calls.
  *
- * The keeper runs one loop. An RPC request with no client-side limit can wait minutes (Node's fetch only gives up on a
- * silent server after 300 s), and web3.js confirmation keeps polling the block height while every poll fails, so one
- * stuck call can stop the loop from watching a market expire. These helpers bound each wait.
+ * Settlement runs in its own loop, apart from the pass that opens markets and reclaims seed liquidity. An RPC request
+ * with no client-side limit can wait minutes (Node's fetch only gives up on a silent server after 300 s), and web3.js
+ * confirmation keeps polling the block height while every poll fails, so one stuck call can still delay that work.
+ * These helpers bound each wait.
  */
 
 export class DeadlineError extends Error {

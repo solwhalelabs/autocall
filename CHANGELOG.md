@@ -2,6 +2,23 @@
 
 All times are Asia/Nicosia (UTC+2).
 
+## Unreleased: no live-feed re-hold after recovery (4 Dec 2026)
+
+In the same hackathon window, after the 4 Dec restart of the devnet keeper.
+
+### Fixed
+
+- After a market was recovered (or was already resolved on chain), the settlement watcher could still read the now-late live feed and write another `late-publish` hold. That happened after each of the 23 recoveries on 4 Dec: the market stayed resolved on chain, but an extra row was appended to `holds.jsonl`. The keeper now drops a settled market from the watch list and skips live-feed settlement for it. Two tests: one reproduces the re-hold, one checks the fix.
+
+### Changed
+
+- `.env.example` lists `RPC_TIMEOUT_SECS` (default 30) and `TX_DEADLINE_SECS` (default 120).
+- The comment on `src/deadline.ts` now describes settlement as its own loop, not as the only loop the keeper runs.
+
+### Found
+
+- On 4 Dec 2026 the running keeper was updated and restarted. It recovered the 20 markets held at the 15:02 check on 3 Dec, plus 3 more that expired later on 3 Dec (23 in total). `npm run held:check` then listed 0 expired unresolved markets.
+
 ## Unreleased: held-market recovery (3 Dec 2026)
 
 In the same hackathon window. Why 20 devnet markets were held and never resolved, and the fix. Devnet and localnet only; no on-chain program change.
@@ -23,9 +40,9 @@ In the same hackathon window. Why 20 devnet markets were held and never resolved
 - A feed with no posted history reads as `unavailable`, not `late`, so it never makes a hold final. (`403b539`)
 - README, `docs/RISK-CHECKS.md` and `docs/ARCHITECTURE.md` describe the watcher, time limits, recovery and `held:check`.
 
-### Not yet done
+### Since this section
 
-- The 20 held devnet markets are still unresolved. Only the keeper key (the market authority) can resolve them, so they settle when the running keeper is updated to this code and restarted; nothing was sent from here.
+- The 20 held devnet markets (and 3 more that expired later on 3 Dec) were recovered on 4 Dec 2026 after the keeper was updated to this code and restarted. See the 4 Dec section above.
 
 ### Tests
 
