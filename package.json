@@ -17,10 +17,11 @@
     "test:retry": "tsx scripts/retry-test.ts",
     "build:pages": "npm --prefix web run build:pages",
     "test": "npm run test:unit && npm run test:retry",
-    "test:unit": "tsx --test test/unit.test.ts test/oracle-validate.test.ts test/markets.test.ts test/lock.test.ts test/keeper-script.test.ts test/duplicates.test.ts test/secret-scan.test.ts test/wallet-status.test.ts test/web-index.test.ts test/env-config.test.ts test/risk.test.ts",
+    "test:unit": "tsx --test test/unit.test.ts test/oracle-validate.test.ts test/markets.test.ts test/lock.test.ts test/keeper-script.test.ts test/duplicates.test.ts test/secret-scan.test.ts test/wallet-status.test.ts test/web-index.test.ts test/env-config.test.ts test/risk.test.ts test/pyth-history.test.ts",
     "test:lifecycle": "tsx --test --test-force-exit --test-concurrency=1 test/lifecycle.localnet.test.ts",
     "verify:proof": "tsx scripts/verify-devnet-proof.ts",
-    "risk:report": "tsx scripts/risk-report.ts"
+    "risk:report": "tsx scripts/risk-report.ts",
+    "held:check": "tsx scripts/held-markets.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.1",

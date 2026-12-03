@@ -1,0 +1,102 @@
+{
+ "_source": "devnet getTransaction 2f4SmCdNNhxMPa2v2ygUYoP5FNHzUbvpMaR9fiySNhSLxBzR4ju8jWtRPHLUGa3PahEqhwAFf1eEb63ctJkanzUu (jsonParsed), fields the decoder reads; fetched 3 Dec 2026",
+ "slot": 529025643,
+ "blockTime": 1796301293,
+ "version": 0,
+ "meta": {
+  "err": null,
+  "logMessages": [
+   "Program pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT invoke [1]",
+   "Program log: Instruction: UpdatePriceFeed",
+   "Program rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ invoke [2]",
+   "Program log: Instruction: PostUpdate",
+   "Program 11111111111111111111111111111111 invoke [3]",
+   "Program 11111111111111111111111111111111 success",
+   "Program rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ consumed 28752 of 379381 compute units",
+   "Program rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ success",
+   "Program pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT consumed 50371 of 400000 compute units",
+   "Program pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT success",
+   "Program HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ invoke [1]",
+   "Program log: Instruction: CloseEncodedVaa",
+   "Program HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ consumed 1194 of 349629 compute units",
+   "Program HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ success"
+  ]
+ },
+ "transaction": {
+  "signatures": [
+   "2f4SmCdNNhxMPa2v2ygUYoP5FNHzUbvpMaR9fiySNhSLxBzR4ju8jWtRPHLUGa3PahEqhwAFf1eEb63ctJkanzUu"
+  ],
+  "message": {
+   "accountKeys": [
+    {
+     "pubkey": "A5sV4PkkVM4gm3rejACvKFgxEMmj8ouGsffSKT5qYVc8",
+     "writable": true,
+     "signer": true
+    },
+    {
+     "pubkey": "FbRaNr6irp8Y4HWVh12huH59QUoM9cv3apNT7x7GP4WU",
+     "writable": true,
+     "signer": false
+    },
+    {
+     "pubkey": "HS3VTdGnVFenfW54bUgTBgNaRSt67yHHXtR7uaGMHDz",
+     "writable": true,
+     "signer": false
+    },
+    {
+     "pubkey": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+     "writable": true,
+     "signer": false
+    },
+    {
+     "pubkey": "pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT",
+     "writable": false,
+     "signer": false
+    },
+    {
+     "pubkey": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+     "writable": false,
+     "signer": false
+    },
+    {
+     "pubkey": "DaWUKXCyXsnzcvLUyeJRWou8KTn7XtadgTsdhJ6RHS7b",
+     "writable": false,
+     "signer": false
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "writable": false,
+     "signer": false
+    },
+    {
+     "pubkey": "HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ",
+     "writable": false,
+     "signer": false
+    }
+   ],
+   "instructions": [
+    {
+     "accounts": [
+      "A5sV4PkkVM4gm3rejACvKFgxEMmj8ouGsffSKT5qYVc8",
+      "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+      "FbRaNr6irp8Y4HWVh12huH59QUoM9cv3apNT7x7GP4WU",
+      "DaWUKXCyXsnzcvLUyeJRWou8KTn7XtadgTsdhJ6RHS7b",
+      "HS3VTdGnVFenfW54bUgTBgNaRSt67yHHXtR7uaGMHDz",
+      "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+      "11111111111111111111111111111111"
+     ],
+     "data": "nyuS4vGaAAvS3LmH9F1KCLLjSL9AnK7fjFg4BrE58exR43bnudpK1sd4VVdZTztckR4m2HXMMdRu57Ao59V959YuEBvFW9fFHwy7KftHBm14Kyp3Xgdacxf8BhFCjtmeMqmR3enj6VrTaZXZBgyzzKtqUzLqfMm3RKNaReVEwsRmDWMAMhCFRDEUJrrrzLsiVFsfkvGD7ucnHbj9i6q175jvDPpSuMRTd8SmdPWu1ynhsu6ZfPP44dfEnJeJiy2VfvpLmziYc1bmxsM7iHBDPSMkZ2Wq2ddyu2n6Zr1qeGqUWdJ8obVviRQJDgbmf1Tmh2kpVeB6EumBYWtn4UEvTQVLp3Lgop5f5Vk3Vo7gZ8zeyuhwxQYMFkpQbq3xZzPVwVKTydqqP8VqLSkrXFejbjpv4WJbB3FfQ9sAxfAwLcNzYbenNmPS3F5RSXxyBbZ1RjFRULNhHtseMV5wRSdgftRAxP1kT2ppM1MnPMHbiJ9fHPGMYBgJ9g28Tu81zwUuS",
+     "programId": "pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT"
+    },
+    {
+     "accounts": [
+      "A5sV4PkkVM4gm3rejACvKFgxEMmj8ouGsffSKT5qYVc8",
+      "FbRaNr6irp8Y4HWVh12huH59QUoM9cv3apNT7x7GP4WU"
+     ],
+     "data": "9B4Xu47VLuK",
+     "programId": "HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ"
+    }
+   ]
+  }
+ }
+}
