@@ -23,6 +23,24 @@ The demo uses a devnet-only burner wallet. After judging, AutoCall moves to its 
 **Technical walkthrough (~2 min 42 s):** [docs/autocall-technical.mp4](docs/autocall-technical.mp4)
 **Pitch video (~2 min 34 s):** [docs/autocall-pitch.mp4](docs/autocall-pitch.mp4)
 
+## Try it
+
+The hosted demo is at [solwhalelabs.com/autocall](https://solwhalelabs.com/autocall/) (Solana devnet, test tokens). Markets and stats load without a wallet.
+
+![The hosted demo on 4 Dec 2026: a row of stats and live devnet markets with their Higher and Lower odds](docs/hosted-demo.png)
+
+To run the code yourself you need Node 22 or newer. The package is not on npm, so clone it:
+
+```bash
+git clone https://github.com/solwhalelabs/autocall.git && cd autocall && npm ci
+npm run -s price                # print the Pyth devnet prices AutoCall reads; needs no wallet and no key
+npm run typecheck && npm test   # offline unit tests
+```
+
+![Terminal output of npm run price (SOL, BTC and ETH prices with publish times) and the unit test summary: 108 passed, 0 failed](docs/quickstart.png)
+
+Both screenshots are real output from 4 Dec 2026. A feed that has not updated lately shows an old publish time: in that run the ETH feed was about five hours old, and the keeper will not open a market on a feed older than 120 s. To run the keeper and the web app, see [Quick start](#quick-start). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Summary
 
 AutoCall is a prediction-market app on Solana, built on the [pm-AMM](https://predict-pm-amm.dev) (Paradigm's prediction-market AMM, deployed by Spark/PREDICT). A keeper keeps a short-dated "Will SOL be above $X at HH:MM UTC?" market open on a rolling cadence and, after expiry, polls the Pyth SOL/USD feed every 2 s and settles on the first post-expiry update it observes. A market whose first usable publish is more than 300 s late is held, not settled. Visitors trade in one tap with a burner wallet created in the browser — no wallet extension and no sign-up. Only mUSDC is funded automatically; SOL for fees comes only from Spark faucet events. Settlement is automated, not trustless: the keeper key is the market authority. Price, confidence, publish time and lag in `SETTLEMENTS.jsonl` are the keeper's own log. On-chain you can check the resolved side and that the market authority signed the resolve transaction; `ResolveMarket` does not record the Pyth account or price, and Hermes price history needs an API key.
