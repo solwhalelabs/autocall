@@ -195,7 +195,10 @@ test("market lifecycle: create -> trade -> settle from Pyth -> reclaim -> claim"
 
   await t.test("F1: with a tiny hold limit the keeper HOLDS the SOL market instead of settling on a late publish", async () => {
     const out = keeperOnce("pass 2a (hold)", { MAX_RESOLVE_LAG_SECS: "5" });
-    assert.match(out, /HOLD .*first usable SOL publish is \d+s after expiry/);
+    assert.match(out, /HOLD .*first usable SOL publish is \d+s after expiry.*Queued for recovery from the Pyth update history/);
+    // the local validator has no posted Pyth update history: recovery must keep the hold and retry, never settle or hold for good
+    assert.match(out, /recovery \S+: Pyth history not readable yet .*attempt 1, will retry/);
+    assert.doesNotMatch(out, /recovered |HOLD \S+ final/);
     assert.equal((await client(player).fetchMarket(sol.pda))!.resolved, false, "held market stays unresolved");
     assert.equal(readJsonl("resolutions.jsonl").length, 0);
     const holds = readJsonl("holds.jsonl");

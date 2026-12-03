@@ -130,3 +130,9 @@ test("a failed update transaction is skipped", async () => {
   const r = await findSettlementUpdate(fakeChain([bad, upd("good", E + 9, E + 12)]).rpc, SOL.address, SOL.feedId, E, { maxLagSecs: 300 });
   assert.equal(r.status, "found"); if (r.status === "found") assert.equal(r.update.sig, "good");
 });
+
+test("a feed with no posted history at all (localnet) is 'unavailable', not 'late'", async () => {
+  const r = await findSettlementUpdate(fakeChain([upd("u1", E + 3, E + 5)], { historyFrom: E + 100_000 }).rpc, SOL.address, SOL.feedId, E, { maxLagSecs: 300 });
+  assert.equal(r.status, "unavailable");
+  assert.match((r as any).reason, /no signature history/);
+});

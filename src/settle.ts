@@ -67,3 +67,37 @@ export function reclaimFinished(lp: StepResult, claim: StepResult): { done: bool
   const fin = (r: StepResult) => r.ok || isProgramRejection(r.error ?? "");
   return { done: fin(lp) && fin(claim), lpStatus: st(lp), claimStatus: st(claim) };
 }
+
+/** Recovery attempts for a held market whose Pyth history could not be read, before the keeper stops trying until restart. */
+export const MAX_RECOVERY_ATTEMPTS = 5;
+
+/** What the Pyth history said about a held market (src/pyth-history.ts findSettlementUpdate, reduced to what matters here). */
+export type HistoryLookup =
+  | { status: "found"; price: number; conf: number; publishTime: number }
+  | { status: "late" }
+  | { status: "unavailable"; reason: string };
+
+export type RecoveryDecision =
+  | { action: "resolve"; side: "yes" | "no"; lagSecs: number }
+  | { action: "final-hold"; reason: "pyth-late" | "bad-update" }
+  | { action: "retry"; attempt: number }
+  | { action: "give-up"; attempts: number };
+
+/**
+ * Recovery for a market held because the keeper first observed the feed too late (reason "late-publish").
+ * The posted update history decides, with the same rule as live settlement: the first update published at or after
+ * expiry, within maxLag, settles it ("above $X": a tie settles Lower). If Pyth itself posted nothing in that window the
+ * hold is final. If the history could not be read, try again on a later pass, up to maxAttempts.
+ * `attempt` counts this lookup (1 = first).
+ */
+export function recoveryDecision(
+  r: HistoryLookup, strike: number, endTs: number, attempt: number,
+  maxLag = MAX_RESOLVE_LAG_SECS, maxAttempts = MAX_RECOVERY_ATTEMPTS, maxConfRatio = 0.05,
+): RecoveryDecision {
+  if (r.status === "late") return { action: "final-hold", reason: "pyth-late" };
+  if (r.status === "unavailable") return attempt >= maxAttempts ? { action: "give-up", attempts: attempt } : { action: "retry", attempt };
+  const lagSecs = r.publishTime - endTs;
+  if (lagSecs < 0 || lagSecs > maxLag) return { action: "final-hold", reason: "pyth-late" };
+  if (!(r.price > 0) || !Number.isFinite(r.conf) || r.conf / r.price > maxConfRatio) return { action: "final-hold", reason: "bad-update" };
+  return { action: "resolve", side: r.price > strike ? "yes" : "no", lagSecs };
+}

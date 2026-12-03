@@ -22,7 +22,9 @@ import { runWatcher } from "./watcher";
 import { parseBudgetUntil, parseNumberEnv } from "./env";
 import { acquireLock, LockHeldError, LOCK_HELD_EXIT_CODE } from "./lock";
 import { decodeName, encodeName, humanQuestion, nameFromBytes } from "./markets";
-import { MAX_RESOLVE_LAG_SECS, MAX_NAME_END_SKEW_SECS, ALLOW_LATE_RESOLVE, decideSettlement, nameEndSkew, reclaimFinished, StepResult } from "./settle";
+import { MAX_RESOLVE_LAG_SECS, MAX_NAME_END_SKEW_SECS, ALLOW_LATE_RESOLVE, decideSettlement, nameEndSkew, reclaimFinished, recoveryDecision, MAX_RECOVERY_ATTEMPTS, StepResult } from "./settle";
+import { findSettlementUpdate, jsonRpc } from "./pyth-history";
+import { PYTH_FEED_IDS } from "./pyth-validate";
 
 const MARKET_ACCOUNT_SIZE = 443;
 /** Solana devnet genesis hash; the keeper refuses to send transactions to any other cluster when NETWORK=devnet. */
@@ -124,6 +126,20 @@ async function main() {
   const inFlight = new Set<string>();
   /** Markets already checked once after expiry (to log late first checks). */
   const checked = new Set<string>();
+  /**
+   * Markets held for "late-publish" (the keeper first looked too late), waiting for recovery from the Pyth update history.
+   * In memory: after a restart the next look at a held market holds it again and queues it again.
+   */
+  const recovery = new Map<string, { pda: PublicKey; spec: NonNullable<ReturnType<typeof decodeName>>; endTs: number; attempts: number }>();
+  const historyRpc = jsonRpc(net.oracleRpc, RPC_TIMEOUT_SECS * 1000);
+
+  /** Send resolveMarket(side), unless the market is already resolved (a previous attempt may have landed). */
+  const sendResolve = (pda: PublicKey, side: "yes" | "no", label: string) => withRetry(async () => {
+    // re-check on every attempt: a previous attempt may have landed even though it errored client-side
+    const cur = await client.fetchMarket(pda);
+    if (cur?.resolved) return "already-resolved";
+    return tx(client.send.resolveMarket(pda, side), "resolve");
+  }, { label, log });
 
   /** tryResolve, at most one at a time per market; logs when the first check after expiry comes late. */
   const settleOnce = async (pda: PublicKey, spec: NonNullable<ReturnType<typeof decodeName>>, endTs: number): Promise<"resolved" | "waiting" | "held" | "error" | "busy"> => {
@@ -169,17 +185,13 @@ async function main() {
       if (!held.has(key)) {
         held.add(key);
         appendJsonl("holds.jsonl", { market: key, reason: "late-publish", question: humanQuestion(spec), endTs, publishTime: px.publishTime, lagSecs: d.lagSecs, maxLagSecs: MAX_RESOLVE_LAG_SECS, heldAt: new Date().toISOString() });
-        log(`HOLD ${key}: first usable ${spec.asset} publish is ${d.lagSecs}s after expiry (> ${MAX_RESOLVE_LAG_SECS}s). Not resolving. Set ALLOW_LATE_RESOLVE=1 and restart to settle it anyway.`);
+        log(`HOLD ${key}: first usable ${spec.asset} publish is ${d.lagSecs}s after expiry (> ${MAX_RESOLVE_LAG_SECS}s). Not resolving on it.${cfg.oracle === "pyth" ? " Queued for recovery from the Pyth update history." : ""}`);
+        if (cfg.oracle === "pyth") recovery.set(key, { pda, spec, endTs, attempts: 0 });
       }
       return "held";
     }
     try {
-      const sig = await withRetry(async () => {
-        // re-check on every attempt: a previous attempt may have landed even though it errored client-side
-        const cur = await client.fetchMarket(pda);
-        if (cur?.resolved) return "already-resolved";
-        return tx(client.send.resolveMarket(pda, d.side), "resolve");
-      }, { label: `resolve ${spec.asset}`, log });
+      const sig = await sendResolve(pda, d.side, `resolve ${spec.asset}`);
       const row = {
         market: pda.toBase58(), question: humanQuestion(spec), strike: spec.strike, endTs, settlePrice: px.price, conf: px.conf, publishTime: px.publishTime,
         lagSecs: d.lagSecs, lateFlag: d.lateFlag, observedAt: new Date(observedAt * 1000).toISOString(), observeDelaySecs: d.observeDelaySecs, promptObservation: d.promptObservation,
@@ -191,6 +203,53 @@ async function main() {
     } catch (e) {
       log(`resolve failed ${pda.toBase58()}: ${(e as Error).message}`);
       return "error";
+    }
+  };
+
+  /**
+   * Recovery for a market held for "late-publish": read the Pyth update history and settle on the first update published
+   * at or after expiry (within MAX_RESOLVE_LAG_SECS), the same rule as live settlement. If Pyth itself posted nothing in
+   * that window the hold is final ("pyth-late" row). If the history cannot be read, retry on later passes.
+   */
+  const recoverHeld = async (r: { pda: PublicKey; spec: NonNullable<ReturnType<typeof decodeName>>; endTs: number; attempts: number }) => {
+    const key = r.pda.toBase58();
+    if (inFlight.has(key)) return;
+    inFlight.add(key);
+    try {
+      r.attempts++;
+      const feed = PYTH_FEEDS[r.spec.asset].toBase58();
+      const found = await withDeadline(findSettlementUpdate(historyRpc, feed, PYTH_FEED_IDS[r.spec.asset], r.endTs, { maxLagSecs: MAX_RESOLVE_LAG_SECS }), TX_DEADLINE_SECS * 1000, "pyth history")
+        .catch((e) => ({ status: "unavailable" as const, reason: (e as Error).message }));
+      const d = recoveryDecision(
+        found.status === "found" ? { status: "found", price: found.update.price, conf: found.update.conf, publishTime: found.update.publishTime } : found.status === "late" ? { status: "late" } : { status: "unavailable", reason: found.reason },
+        r.spec.strike, r.endTs, r.attempts,
+      );
+      if (d.action === "retry") { log(`recovery ${key}: Pyth history not readable yet (${(found as any).reason}); attempt ${d.attempt}, will retry`); return; }
+      recovery.delete(key);
+      if (d.action === "give-up") { log(`recovery ${key}: gave up after ${d.attempts} attempts (${(found as any).reason}); stays held until restart. See npm run held:check.`); return; }
+      if (d.action === "final-hold") {
+        const fa = found.status === "late" ? found.firstAfter : found.status === "found" ? found.update : null;
+        appendJsonl("holds.jsonl", { market: key, reason: d.reason, question: humanQuestion(r.spec), endTs: r.endTs, firstPostedPublishTime: fa?.publishTime ?? null, firstPostedTx: fa?.sig ?? null, maxLagSecs: MAX_RESOLVE_LAG_SECS, heldAt: new Date().toISOString() });
+        log(`HOLD ${key} final (${d.reason}): no usable Pyth update was posted within ${MAX_RESOLVE_LAG_SECS}s of expiry. Not resolving.`);
+        return;
+      }
+      if (found.status !== "found") return; // unreachable: "resolve" needs a found update
+      const u = found.update;
+      const sig = await sendResolve(r.pda, d.side, `recover ${r.spec.asset}`);
+      const now = Math.floor(Date.now() / 1000);
+      appendJsonl("resolutions.jsonl", {
+        market: key, question: humanQuestion(r.spec), strike: r.spec.strike, endTs: r.endTs, settlePrice: u.price, conf: u.conf, publishTime: u.publishTime,
+        lagSecs: d.lagSecs, lateFlag: false, observedAt: new Date(now * 1000).toISOString(), observeDelaySecs: now - u.publishTime, promptObservation: false,
+        source: "pyth-history", pythUpdateTx: u.sig, pythUpdateSlot: u.slot, recoveredFromHold: true, feed, side: d.side, sig,
+      });
+      held.delete(key);
+      log(`recovered ${key}: ${r.spec.asset}>${r.spec.strike} → ${d.side.toUpperCase()} at ${u.price.toFixed(4)} (posted update ${u.sig}, publish +${d.lagSecs}s after expiry) ${sig}`);
+    } catch (e) {
+      const again = r.attempts < MAX_RECOVERY_ATTEMPTS;
+      log(`recovery ${key} failed to send: ${(e as Error).message.split("\n")[0]}; ${again ? "will retry" : "gave up, stays held until restart"}`);
+      if (again) recovery.set(key, r);
+    } finally {
+      inFlight.delete(key);
     }
   };
 
@@ -207,6 +266,12 @@ async function main() {
     const unresolved = mine.filter((m) => !m.acc.resolved);
     for (const m of unresolved.filter((m) => m.acc.endTs.toNumber() <= now)) await settleOnce(m.pda, m.spec!, m.acc.endTs.toNumber());
     watchList = unresolved.map((m) => ({ pda: m.pda, spec: m.spec!, endTs: m.acc.endTs.toNumber() }));
+
+    // 1a) recovery of held markets from the Pyth update history (two per pass, oldest first)
+    for (const [key, r] of [...recovery].sort((a, b) => a[1].endTs - b[1].endTs).slice(0, 2)) {
+      if (!unresolved.some((m) => m.pda.toBase58() === key)) { recovery.delete(key); continue; } // resolved meanwhile
+      await recoverHeld(r);
+    }
 
     // 1b) take the seed liquidity back from settled markets (claimLpResiduals, then claimWinnings on the builder's own tokens).
     // A market is only marked done when both steps succeeded or the program rejected them for good (nothing to claim);

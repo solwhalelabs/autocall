@@ -160,8 +160,10 @@ export async function findSettlementUpdate(rpc: Rpc, feedAddress: string, feedId
       if ((batch[batch.length - 1].blockTime ?? 0) < endTs - 5) break;
       if (page === 19) return { status: "unavailable", reason: "signature history too long to walk" };
     }
+    // a feed with no posted history at all (localnet, a new feed): nothing to decide from, not evidence that Pyth was late
+    if (!sigs.length) return { status: "unavailable", reason: "no signature history for the feed" };
     const inWindow = sigs.filter((s) => s.err === null && typeof s.blockTime === "number" && s.blockTime >= endTs - 5 && s.blockTime <= windowEnd).reverse();
-    if (sigs.length && (sigs[sigs.length - 1].blockTime ?? 0) >= endTs - 5) return { status: "unavailable", reason: "signature history does not reach back to expiry" };
+    if ((sigs[sigs.length - 1].blockTime ?? 0) >= endTs - 5) return { status: "unavailable", reason: "signature history does not reach back to expiry" };
 
     let best: HistoricalUpdate | null = null;
     let scanned = 0;

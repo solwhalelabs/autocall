@@ -6,7 +6,7 @@ import { decodeName, encodeName, humanQuestion, nameFromBytes } from "../src/mar
 import { quoteSwap, minOutput, marketState } from "../src/pm-amm-helpers";
 import { patchPriceUpdate, snapshotData, FEEDS } from "./helpers";
 import { BN } from "@anchor-lang/core";
-import { decideSettlement, reclaimFinished, isProgramRejection, nameEndSkew, MAX_NAME_END_SKEW_SECS } from "../src/settle";
+import { decideSettlement, reclaimFinished, isProgramRejection, nameEndSkew, MAX_NAME_END_SKEW_SECS, recoveryDecision, MAX_RECOVERY_ATTEMPTS } from "../src/settle";
 
 test("decodes the real devnet SOL/USD PriceUpdateV2 snapshot", () => {
   const d = decodePriceUpdateV2(snapshotData());
@@ -109,4 +109,27 @@ test("the keeper only resolves when the name's settle time matches the on-chain 
   assert.equal(nameEndSkew(1_800_000_000, 1_799_996_400), -3600);
   assert.equal(nameEndSkew(1_800_000_000, NaN), NaN, "a non-number is never treated as matching");
   assert.equal(nameEndSkew(1_800_000_000, 1_800_000_100, 120), null, "limit is a parameter");
+});
+
+test("recovery of a held market settles on the first posted update within the lag limit, tie settles Lower", () => {
+  const E = 1_000_000;
+  assert.deepEqual(recoveryDecision({ status: "found", price: 101, conf: 0.1, publishTime: E + 4 }, 100, E, 1), { action: "resolve", side: "yes", lagSecs: 4 });
+  assert.deepEqual(recoveryDecision({ status: "found", price: 100, conf: 0.1, publishTime: E }, 100, E, 1), { action: "resolve", side: "no", lagSecs: 0 });
+  assert.deepEqual(recoveryDecision({ status: "found", price: 99, conf: 0.1, publishTime: E + 300 }, 100, E, 1), { action: "resolve", side: "no", lagSecs: 300 });
+});
+
+test("recovery keeps the hold when Pyth itself was late or the update is unusable", () => {
+  const E = 1_000_000;
+  assert.deepEqual(recoveryDecision({ status: "late" }, 100, E, 1), { action: "final-hold", reason: "pyth-late" });
+  assert.deepEqual(recoveryDecision({ status: "found", price: 101, conf: 0.1, publishTime: E + 301 }, 100, E, 1), { action: "final-hold", reason: "pyth-late" });
+  assert.deepEqual(recoveryDecision({ status: "found", price: 101, conf: 0.1, publishTime: E - 1 }, 100, E, 1), { action: "final-hold", reason: "pyth-late" });
+  assert.deepEqual(recoveryDecision({ status: "found", price: 101, conf: 6, publishTime: E + 2 }, 100, E, 1), { action: "final-hold", reason: "bad-update" });
+  assert.deepEqual(recoveryDecision({ status: "found", price: 0, conf: 0, publishTime: E + 2 }, 100, E, 1), { action: "final-hold", reason: "bad-update" });
+});
+
+test("recovery retries unreadable history, then gives up until restart", () => {
+  const u = { status: "unavailable" as const, reason: "rpc" };
+  assert.deepEqual(recoveryDecision(u, 100, 0, 1), { action: "retry", attempt: 1 });
+  assert.deepEqual(recoveryDecision(u, 100, 0, MAX_RECOVERY_ATTEMPTS - 1), { action: "retry", attempt: MAX_RECOVERY_ATTEMPTS - 1 });
+  assert.deepEqual(recoveryDecision(u, 100, 0, MAX_RECOVERY_ATTEMPTS), { action: "give-up", attempts: MAX_RECOVERY_ATTEMPTS });
 });
