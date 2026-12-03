@@ -2,6 +2,7 @@ import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import { Keypair, PublicKey } from "@solana/web3.js";
+import { parseAssetsEnv, parseNumberEnv, parseOracleEnv } from "./env";
 
 /** pm-AMM program — same ID on devnet and mainnet. AutoCall only ever targets devnet / localnet. */
 export const PROGRAM_ID = new PublicKey("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
@@ -60,11 +61,15 @@ export function loadKeypair(file = process.env.BUILDER_KEYPAIR ?? "../keys/devne
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(p, "utf8"))));
 }
 
-export const keeperCfg = () => ({
-  assets: (process.env.ASSETS ?? "SOL").split(",").map((s) => s.trim().toUpperCase()),
-  durationSecs: Number(process.env.MARKET_DURATION_SECS ?? 3600),
-  marketsPerAsset: Number(process.env.MARKETS_PER_ASSET ?? 1),
-  seedUsdc: Number(process.env.SEED_LIQUIDITY_USDC ?? 50),
-  intervalSecs: Number(process.env.KEEPER_INTERVAL_SECS ?? 30),
-  oracle: (process.env.ORACLE ?? "pyth") as "pyth" | "mock",
+/**
+ * Keeper settings from the environment. Every value is range-checked and a bad value throws before the keeper touches
+ * the network (src/env.ts). Pass `env` in tests.
+ */
+export const keeperCfg = (env: NodeJS.ProcessEnv = process.env) => ({
+  assets: parseAssetsEnv(env.ASSETS, Object.keys(PYTH_FEEDS)),
+  durationSecs: parseNumberEnv("MARKET_DURATION_SECS", env.MARKET_DURATION_SECS, 3600, { min: 60, max: 7 * 86400, integer: true }),
+  marketsPerAsset: parseNumberEnv("MARKETS_PER_ASSET", env.MARKETS_PER_ASSET, 1, { min: 1, max: 10, integer: true }),
+  seedUsdc: parseNumberEnv("SEED_LIQUIDITY_USDC", env.SEED_LIQUIDITY_USDC, 50, { min: 1, max: 10_000 }),
+  intervalSecs: parseNumberEnv("KEEPER_INTERVAL_SECS", env.KEEPER_INTERVAL_SECS, 30, { min: 1, max: 3600, integer: true }),
+  oracle: parseOracleEnv(env.ORACLE, env.NETWORK ?? "devnet"),
 });

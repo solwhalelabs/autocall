@@ -9,10 +9,12 @@
  *    expiry (it holds the market instead, unless ALLOW_LATE_RESOLVE=1 is set by an operator).
  */
 
+import { parseFlagEnv, parseNumberEnv } from "./env";
+
 /** Hold a market (do not resolve) when the observed publish is later than this after expiry. */
-export const MAX_RESOLVE_LAG_SECS = Number(process.env.MAX_RESOLVE_LAG_SECS ?? 300);
+export const MAX_RESOLVE_LAG_SECS = parseNumberEnv("MAX_RESOLVE_LAG_SECS", process.env.MAX_RESOLVE_LAG_SECS, 300, { min: 1, max: 86_400, integer: true });
 /** Operator override: settle on a late price anyway (flagged lateFlag in the log). Off by default. */
-export const ALLOW_LATE_RESOLVE = process.env.ALLOW_LATE_RESOLVE === "1";
+export const ALLOW_LATE_RESOLVE = parseFlagEnv("ALLOW_LATE_RESOLVE", process.env.ALLOW_LATE_RESOLVE);
 /** An observation made within this many seconds of the update's publishTime counts as "prompt" (the keeper was watching). */
 export const PROMPT_OBSERVE_SECS = 20;
 

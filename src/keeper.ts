@@ -16,6 +16,7 @@ import { PROGRAM_ID, PYTH_FEEDS, keeperCfg, loadKeypair, network } from "./confi
 import { makeSource, PricePoint } from "./oracle";
 import { parseOracleMaxFutureSkewSecs } from "./pyth-validate";
 import { withRetry } from "./retry";
+import { parseBudgetUntil, parseNumberEnv } from "./env";
 import { acquireLock, LockHeldError, LOCK_HELD_EXIT_CODE } from "./lock";
 import { decodeName, encodeName, humanQuestion, nameFromBytes } from "./markets";
 import { MAX_RESOLVE_LAG_SECS, ALLOW_LATE_RESOLVE, decideSettlement, reclaimFinished, StepResult } from "./settle";
@@ -24,7 +25,7 @@ const MARKET_ACCOUNT_SIZE = 443;
 /** Solana devnet genesis hash; the keeper refuses to send transactions to any other cluster when NETWORK=devnet. */
 const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 /** While a market is about to expire / waiting for its first post-expiry publish, poll the feed this often. */
-const FAST_POLL_SECS = Number(process.env.FAST_POLL_SECS ?? 2);
+const FAST_POLL_SECS = parseNumberEnv("FAST_POLL_SECS", process.env.FAST_POLL_SECS, 2, { min: 1, max: 60, integer: true });
 /** Give up one fast-watch round after this long past expiry (the normal pass will pick the market up again). */
 const FAST_WATCH_MAX_SECS = MAX_RESOLVE_LAG_SECS + 30;
 /** Give up retrying one market's seed reclaim after this many failed passes (until the keeper restarts). */
@@ -32,14 +33,14 @@ const MAX_RECLAIM_ATTEMPTS = 20;
 /** Don't open a market on an asset whose feed is stale (devnet BTC/ETH push feeds update rarely). */
 const MAX_CREATE_STALENESS_SECS = 120;
 /** Measured on devnet: one createMarket costs ~0.0354 SOL (rent for market, mints, vault, metadata + fee). */
-const COST_PER_MARKET_SOL = Number(process.env.COST_PER_MARKET_SOL ?? 0.0354);
+const COST_PER_MARKET_SOL = parseNumberEnv("COST_PER_MARKET_SOL", process.env.COST_PER_MARKET_SOL, 0.0354, { min: 0.001, max: 1 });
 /** Keep this much SOL back for resolve txs, retries and the end-to-end checks. */
-const RESERVE_SOL = Number(process.env.RESERVE_SOL ?? 0.25);
+const RESERVE_SOL = parseNumberEnv("RESERVE_SOL", process.env.RESERVE_SOL, 0.25, { min: 0, max: 100 });
 /** Spread the budget to this ISO time (the hackathon deadline). Unset = no stretching. */
-const BUDGET_UNTIL = process.env.BUDGET_UNTIL ? Date.parse(process.env.BUDGET_UNTIL) / 1000 : 0;
-const MAX_DURATION_SECS = Number(process.env.MAX_DURATION_SECS ?? 4 * 3600);
+const BUDGET_UNTIL = parseBudgetUntil(process.env.BUDGET_UNTIL);
+const MAX_DURATION_SECS = parseNumberEnv("MAX_DURATION_SECS", process.env.MAX_DURATION_SECS, 4 * 3600, { min: 60, max: 7 * 86400, integer: true });
 /** Open the next market this long before the current one ends, so the app is never empty. */
-const ROLL_OVERLAP_SECS = Number(process.env.ROLL_OVERLAP_SECS ?? 300);
+const ROLL_OVERLAP_SECS = parseNumberEnv("ROLL_OVERLAP_SECS", process.env.ROLL_OVERLAP_SECS, 300, { min: 0, max: 86400, integer: true });
 const STATE_DIR = process.env.STATE_DIR ? path.resolve(process.env.STATE_DIR) : path.resolve(__dirname, "..", "state");
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 
