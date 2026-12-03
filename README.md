@@ -146,7 +146,7 @@ Cluster-pinned accounts:
 **Honest limits:**
 
 - Devnet / localnet and test tokens only. Nothing here has real value. Mainnet is rejected in config.
-- Settlement is automated, not trustless. Only the market authority can resolve, and that authority is the keeper key. A compromised or buggy keeper could settle wrongly. Mitigations today: every resolution is written to the keeper's log (`SETTLEMENTS.jsonl`) with the Pyth feed, price, confidence and publish time (those price fields are keeper-attested and cannot be re-checked from chain state alone); the keeper refuses stale feeds before opening a market; from expiry it polls Pyth every 2 s and settles on the first post-expiry update it observes; a market whose first usable publish is more than 300 s late is held, not settled; and it re-checks state before each retry so a settlement is never double-sent. On-chain you can check the resolved side and the authority signer, not the historical Pyth tick. Roadmap: an on-chain resolver that reads the PriceUpdateV2 account itself and holds the resolution authority.
+- Settlement is automated, not trustless. Only the market authority can resolve, and that authority is the keeper key. A compromised or buggy keeper could settle wrongly. Mitigations today: every resolution is written to the keeper's log (`SETTLEMENTS.jsonl`) with the Pyth feed, price, confidence and publish time (those price fields are keeper-attested and cannot be re-checked from chain state alone); the keeper refuses stale feeds before opening a market; from expiry it polls Pyth every 2 s and settles on the first post-expiry update it observes; a market whose first usable publish is more than 300 s late is held, not settled; it re-checks state before each retry so a settlement is never double-sent; it holds a market whose name and on-chain end time disagree by more than 60 s; and it checks every setting at start, so a typo stops it instead of switching a check off. `npm run risk:report` lists overdue, stale-oracle, odds and liquidity flags for the keeper's markets ([docs/RISK-CHECKS.md](docs/RISK-CHECKS.md)). On-chain you can check the resolved side and the authority signer, not the historical Pyth tick. Roadmap: an on-chain resolver that reads the PriceUpdateV2 account itself and holds the resolution authority.
 - Only the SOL/USD devnet push feed has been observed updating every few seconds. BTC and ETH feeds were stale for hours to days when checked on 28 Nov 2026. The keeper will not open a market on a feed older than 120 s.
 - The Spark faucet may not drip devnet SOL except during events. Players can be blocked from trading until they get SOL from another faucet, and that faucet asks for a human check, so a brand-new visitor cannot complete a first trade with no extra step. The UI shows the burner address and a link to faucet.solana.com in that case, and the trade buttons are disabled until the wallet can pay the fee.
 - Devnet RPC rate limits (HTTP 429) can make the app feel broken. The web app polls every 15 s and pauses when the tab is hidden.
@@ -198,7 +198,7 @@ The user-acquisition plan (nothing has been posted or sent) is in [TRACTION.md](
 | `RPC_URL` | Solana devnet | trading RPC |
 | `ORACLE_RPC_URL` | devnet | where Pyth push feeds are read (localnet still reads devnet Pyth) |
 | `BUILDER_KEYPAIR` | path to a local keypair file (gitignored) | market creator / resolver (devnet only). **Never commit this file.** |
-| `ORACLE` | pyth | pyth or mock (offline random walk) |
+| `ORACLE` | pyth | pyth, or mock (offline random walk) with `NETWORK=localnet` only |
 | `ASSETS` | SOL | SOL / BTC / ETH are configured. Only SOL's devnet push feed has been observed to stay fresh; the keeper refuses a feed older than 120 s |
 | `MARKET_DURATION_SECS` | 3600 | minimum market life (≥300). The durable runner may stretch this up to `MAX_DURATION_SECS` to fit `BUDGET_UNTIL` |
 | `MARKETS_PER_ASSET` | 1 | open markets kept per asset (a short overlap is used when rolling) |
@@ -206,8 +206,10 @@ The user-acquisition plan (nothing has been posted or sent) is in [TRACTION.md](
 | `KEEPER_INTERVAL_SECS` | 30 | regular keeper loop interval (backs off up to 5 min when the RPC is unhealthy) |
 | `FAST_POLL_SECS` | 2 | after expiry, how often the keeper re-reads the Pyth feed until it sees a post-expiry update |
 | `MAX_RESOLVE_LAG_SECS` | 300 | if the first usable publish is later than this, the market is held, not settled |
-| `ALLOW_LATE_RESOLVE` | unset | set to `1` to settle a held/late market anyway (the log row is marked `lateFlag`) |
+| `ALLOW_LATE_RESOLVE` | unset | `1` settles a market held for a late publish anyway (the log row is marked `lateFlag`); only `1` or `0` is accepted. It does not override a name/end-time mismatch hold |
 | `BUDGET_UNTIL` | `2026-12-15T21:00:00Z` in `scripts/keeper-devnet.sh` | stretch cadence so builder SOL lasts until this time |
+
+Every keeper setting is range-checked at start and a bad value stops the keeper before it uses the network; allowed ranges are in [docs/RISK-CHECKS.md](docs/RISK-CHECKS.md).
 
 Client web settings live in `web/.env.production` (RPC, mUSDC mint, faucet URL, keeper pubkey — no secrets).
 
@@ -231,6 +233,7 @@ npm run test:unit        # offline: Pyth decoding, market names, quote guards, s
 npm run test:lifecycle   # ~6 min: real pm-AMM program on a local validator, drives the real keeper end to end (no devnet transactions)
 npm run verify:proof     # read-only devnet check of every account/transaction cited in docs/DEVNET-PROOF.md
 npm run test:retry       # unit tests for exponential backoff in src/retry.ts
+npm run risk:report      # read-only devnet risk flags for the keeper's markets (docs/RISK-CHECKS.md)
 npm run typecheck
 ```
 
