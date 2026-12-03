@@ -1,6 +1,6 @@
 # Pitch video script (~2 min, screen capture + burned-in captions, no voice)
 
-Target: under the hackathon's 3-minute limit. Recorded on 28 Nov 2026 against the Pages site as it stood that day, with headless Chrome + ffmpeg; captions are drawn on the page, so they are burned into the video. There is no hosted demo at the moment; run the web app locally (see the README Quick start).
+Target: under the hackathon's 3-minute limit. Recorded on 28 Nov 2026 against the Pages site as it stood that day, with headless Chrome + ffmpeg; captions are drawn on the page, so they are burned into the video. The hosted demo is now at https://solwhalelabs.com/autocall/ (devnet); you can also run the web app locally (see the README Quick start).
 Tone: plain and honest. Test money, devnet, automated-not-trustless. No claims about users we don't have.
 
 | # | Scene | On screen | Caption / text |

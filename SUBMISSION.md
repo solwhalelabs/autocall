@@ -30,7 +30,7 @@ One-tap SOL price calls on Solana: "Will SOL be above $X at HH:MM UTC?" A keeper
 | Field | Value |
 |---|---|
 | GitHub repo | https://github.com/solwhalelabs/autocall (open, MIT) |
-| Live demo | No hosted demo at the moment. Run the web app locally from https://github.com/solwhalelabs/autocall (see README Quick start). |
+| Live demo | https://solwhalelabs.com/autocall/ (devnet only, test tokens). It can also be run locally from https://github.com/solwhalelabs/autocall (see README Quick start). |
 | Pitch video (≤3 min) | [`docs/autocall-pitch.mp4`](https://github.com/solwhalelabs/autocall/blob/main/docs/autocall-pitch.mp4) (~2 min 34 s, in the repo) |
 | Technical video (≤5 min) | [`docs/autocall-technical.mp4`](https://github.com/solwhalelabs/autocall/blob/main/docs/autocall-technical.mp4) (~2 min 42 s, in the repo) |
 | Settlement log (keeper-attested) | https://github.com/solwhalelabs/autocall/blob/main/SETTLEMENTS.jsonl |
@@ -53,7 +53,7 @@ The main track ($50k / $30k / $20k) needs no selection.
 - **Why the pm-AMM.** Price-vs-strike markets are the Gaussian case the pm-AMM was designed for: price = Φ((spot−strike)/σ√(T−t)). The dynamic pm-AMM's √(T−t) liquidity decay keeps LP losses uniform up to expiry, so the same engine runs short markets back to back. An order book needs market makers for every new strike, LMSR's loss bound doesn't track time decay, and a constant-product AMM misprices near-certain outcomes. A pm-AMM market is liquid the moment it opens.
 - **Narrative.** Prediction markets on prices people already watch, with settlement done by an automated keeper instead of by hand (trusting the keeper key for now, not trustless), and a first trade in seconds with no wallet extension or sign-up.
 - **Depth of integration.** createMarket, swap with fee-aware quotes, resolveMarket, claimWinnings, claimLpResiduals and fetchMarket accounts via `@pm-amm/sdk`; the web app reads markets with RPC account filters (no backend) and re-implements the program's quote maths in the browser (within about 0.005% of the on-chain result in our tests).
-- **Product today.** Works end to end on devnet: markets open and settle without manual steps when the Pyth feed is on time (a market whose first post-expiry publish is over 300 s late is held for an operator), burner-wallet trading, claim, share links, stats and leaderboard. There is no hosted demo at the moment; run the web app locally from the repo (README Quick start). See `docs/DEVNET-PROOF.md`.
+- **Product today.** Works end to end on devnet: markets open and settle without manual steps when the Pyth feed is on time (a market whose first post-expiry publish is over 300 s late is held for an operator), burner-wallet trading, claim, share links, stats and leaderboard. Hosted demo at https://solwhalelabs.com/autocall/ (devnet); it can also be run locally from the repo (README Quick start). See `docs/DEVNET-PROOF.md`.
 - **Standalone potential.** Recurring short markets on any asset with a fresh Pyth feed, plus an on-chain resolver, would make it a self-running prediction-market venue. That resolver is roadmap, not built.
 
 ## Open items before submitting

@@ -13,7 +13,7 @@
 
 ![The AutoCall UI after a one-tap trade (local test network; test tokens only)](docs/ui-after.png)
 
-**Source:** [https://github.com/solwhalelabs/autocall](https://github.com/solwhalelabs/autocall) (Solana devnet, test tokens). There is no hosted demo at the moment; run the web app locally with the Quick start below.
+**Source:** [https://github.com/solwhalelabs/autocall](https://github.com/solwhalelabs/autocall) (Solana devnet, test tokens). Hosted demo: [https://solwhalelabs.com/autocall/](https://solwhalelabs.com/autocall/) (devnet only, test tokens). You can also run the web app locally with the Quick start below.
 The demo uses a devnet-only burner wallet. After judging, AutoCall moves to its own address.
 **Devnet proof (transactions checked against the Solana devnet RPC):** [docs/DEVNET-PROOF.md](docs/DEVNET-PROOF.md)
 **Settlement log:** [SETTLEMENTS.jsonl](SETTLEMENTS.jsonl) · **Stats snapshot:** [web/public/stats.json](web/public/stats.json)
@@ -75,9 +75,9 @@ The market spec lives in the on-chain name, for example `AC SOL>70.87 @179585955
 
 ## Quick start
 
-### Judges: run the web app locally
+### Judges: try the hosted demo or run it locally
 
-There is no hosted demo at the moment. Clone [the repo](https://github.com/solwhalelabs/autocall) and run the web app locally (Solana devnet, test tokens) with the **Devnet (keeper host)** steps below (`cd web && npm run dev`, then open http://127.0.0.1:5173). A test wallet is created in your browser. Only mUSDC is funded automatically (by the pm-AMM faucet, when it is available). SOL for fees comes only from Spark faucet events; otherwise the app shows how to get SOL from [faucet.solana.com](https://faucet.solana.com).
+The hosted demo is at [https://solwhalelabs.com/autocall/](https://solwhalelabs.com/autocall/) (Solana devnet, test tokens). Markets and stats load without a wallet, and any test trade is opt-in. To run it yourself, clone [the repo](https://github.com/solwhalelabs/autocall) and run the web app locally (Solana devnet, test tokens) with the **Devnet (keeper host)** steps below (`cd web && npm run dev`, then open http://127.0.0.1:5173). A test wallet is created in your browser. Only mUSDC is funded automatically (by the pm-AMM faucet, when it is available). SOL for fees comes only from Spark faucet events; otherwise the app shows how to get SOL from [faucet.solana.com](https://faucet.solana.com).
 
 1. Open the local app at http://127.0.0.1:5173.
 2. Read the one-card intro, pick a stake (1, 5 or 25 mUSDC), and tap **Higher** or **Lower** on a live market. The odds bar moves with your trade.
@@ -141,7 +141,7 @@ Cluster-pinned accounts:
 
 ## Current status and limitations
 
-**Working today (28 Nov 2026, Asia/Nicosia):** the web app is a static Vite build that you run locally (there is no hosted demo at the moment; see Quick start); the keeper has been opening and settling SOL markets on devnet; burner trading, claim, share links, a stats panel and a P&L leaderboard are in the app; retry/backoff and idempotent market creation are in the keeper; from expiry the keeper polls Pyth every 2 s and holds a market whose first usable publish is more than 300 s late; technical walkthrough and pitch videos are in the repo; unit, localnet lifecycle and read-only proof-check tests are in the repo.
+**Working today (28 Nov 2026, Asia/Nicosia):** the web app is a static Vite build (since 4 Dec 2026 also served as a hosted demo at https://solwhalelabs.com/autocall/; or run it locally, see Quick start); the keeper has been opening and settling SOL markets on devnet; burner trading, claim, share links, a stats panel and a P&L leaderboard are in the app; retry/backoff and idempotent market creation are in the keeper; from expiry the keeper polls Pyth every 2 s and holds a market whose first usable publish is more than 300 s late; technical walkthrough and pitch videos are in the repo; unit, localnet lifecycle and read-only proof-check tests are in the repo.
 
 **Honest limits:**
 
@@ -179,7 +179,7 @@ The user-acquisition plan (nothing has been posted or sent) is in [TRACTION.md](
 
 - [x] Keeper: open + Pyth-resolve markets; resolution log; seed reclaim; budget-aware cadence
 - [x] Web: burner wallet, list, one-tap trade, positions, claim, first-visit intro, test-money labelling
-- [ ] Hosted demo: not live; run the web app locally (see Quick start). Keeper running on devnet
+- [x] Hosted demo: https://solwhalelabs.com/autocall/ (devnet). Keeper running on devnet
 - [x] Retry/backoff hardening and idempotent market creation
 - [x] Settlement log with Solscan links (`SETTLEMENTS.jsonl`); stats panel and P&L leaderboard
 - [x] Shareable per-market link (`?market=<address>`); Open Graph title and description tags
@@ -243,7 +243,7 @@ The tests and an independent claims review were contributed by a second reviewer
 
 ## GitHub Pages
 
-There is no hosted demo at the moment. The workflow `.github/workflows/pages.yml` can build `web/` with `PAGES_BASE=/autocall/` (see `web/vite.config.ts`) and publish `web/dist`, but no URL currently serves the app (checked 29 Nov 2026, Asia/Nicosia). Until a demo page is added, run the web app locally (see Quick start). Devnet settings for a Pages build live in `web/.env.production` (RPC, mUSDC mint, faucet URL, keeper pubkey — no secrets).
+The hosted demo is served at https://solwhalelabs.com/autocall/. The workflow `.github/workflows/pages.yml` can also build `web/` with `PAGES_BASE=/autocall/` (see `web/vite.config.ts`) and publish `web/dist`. Devnet settings for a Pages build live in `web/.env.production` (RPC, mUSDC mint, faucet URL, keeper pubkey — no secrets).
 
 Pages is served from the **Deploy GitHub Pages** GitHub Actions workflow (Settings → Pages → Source: GitHub Actions). A push to `main` redeploys it. A 404 on assets usually means `PAGES_BASE` does not match the repo name — change it in `web/package.json` (`build:pages`) and in the workflow. Local equivalent: `cd web && npm run build:pages`.
 

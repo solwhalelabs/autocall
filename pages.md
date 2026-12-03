@@ -1,6 +1,6 @@
 # GitHub Pages setup (repo name: `autocall`)
 
-The app is a static Vite build of `web/`. There is no hosted demo at the moment; run it locally (see the README Quick start). A GitHub Pages workflow is in the repo and can publish `web/dist`, but on 29 Nov 2026 (Asia/Nicosia) no URL served the app: `https://solwhalelabs.github.io/autocall/` redirected to `https://solwhalelabs.com/autocall/`, which returned HTTP 404 (the site-wide upgrading page, not the app). Until a demo page is added, do not treat either URL as a live demo.
+The app is a static Vite build of `web/`. Since 4 Dec 2026 the hosted demo is served at https://solwhalelabs.com/autocall/ (`https://solwhalelabs.github.io/autocall/` redirects there); you can also run it locally (see the README Quick start). A GitHub Pages workflow is in the repo and can publish `web/dist`. Dated note: on 29 Nov 2026 (Asia/Nicosia) that URL returned HTTP 404 (the site-wide upgrading page, not the app).
 
 If the GitHub repository is renamed, change `/autocall/` to `/<repo-name>/` in `web/package.json` (`build:pages`), `.github/workflows/pages.yml`, and `web/vite.config.ts` (via `PAGES_BASE`), then rebuild.
 

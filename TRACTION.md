@@ -2,7 +2,7 @@
 
 Status: **the demo is hosted; outreach is still plan and drafts only. Nothing has been posted or sent.** Every post or message below needs the repo owner's explicit OK for the exact text and account before it goes out.
 
-Source: https://github.com/solwhalelabs/autocall (no hosted demo at the moment; run the web app locally — see the README Quick start).
+Source: https://github.com/solwhalelabs/autocall. Hosted demo: https://solwhalelabs.com/autocall/ (devnet only, test tokens). You can also run the web app locally (see the README Quick start).
 
 ## Why traction matters here
 The pm-AMM sponsor track says traction is "the biggest weight", judged on real on-chain numbers: users, trades, volume, fees. The main track's criteria aren't published, but people actually using a running demo would likely count there too.
@@ -64,17 +64,17 @@ A read-only RPC listing at 13:44 Asia/Nicosia the same day also found three mark
 
 **X post (draft)**
 > Built AutoCall for the @solana perps & prediction markets hackathon: bet Higher/Lower on where SOL will be at the top of the hour. Markets open and settle automatically from Pyth, on @Predict_PM_AMM's pm-AMM. No wallet needed, one tap, devnet test money.
-> Try it: clone https://github.com/solwhalelabs/autocall and run the web app locally (README Quick start). There is no hosted demo at the moment.
+> Try it: https://solwhalelabs.com/autocall/ (devnet). Source: https://github.com/solwhalelabs/autocall
 > Tell me what breaks 👇
 
 **Reply / follow-up (draft)**
 > Each market settles itself: the keeper reads Pyth after expiry and logs the price + time it used. That log is the keeper's own record, not something you can re-check from chain state, so it's automated, not trustless; next step is an on-chain resolver that verifies the oracle account.
 
 **Discord / Telegram post (draft)**
-> Hi all, sharing a hackathon project in case anyone wants to try it: AutoCall, short SOL price markets on the pm-AMM (devnet, test tokens only). It makes a throwaway wallet in your browser, so there's nothing to install. Would love feedback on first-trade friction. Source: https://github.com/solwhalelabs/autocall — run the web app locally (README Quick start); there is no hosted demo at the moment. Happy to try yours too.
+> Hi all, sharing a hackathon project in case anyone wants to try it: AutoCall, short SOL price markets on the pm-AMM (devnet, test tokens only). It makes a throwaway wallet in your browser, so there's nothing to install. Would love feedback on first-trade friction. Try it: https://solwhalelabs.com/autocall/ (source: https://github.com/solwhalelabs/autocall). Happy to try yours too.
 
 **Ask to friends (draft)**
-> Can you spend two minutes on this? It's a test-token prediction market I'm building for a hackathon. Clone https://github.com/solwhalelabs/autocall, run the web app locally (README Quick start), tap Higher or Lower on two markets, and tell me anything that confused you. There is no hosted demo at the moment.
+> Can you spend two minutes on this? It's a test-token prediction market I'm building for a hackathon. Open https://solwhalelabs.com/autocall/, tap Higher or Lower on two markets, and tell me anything that confused you.
 
 ## Risks
 - Devnet SOL for the keeper is limited (~0.04 SOL per market). Plan cadence around what we can fund.

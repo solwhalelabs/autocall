@@ -4,7 +4,7 @@ Target: under the hackathon's 5-minute limit. Code slides are rendered from the 
 
 | # | Scene | File shown | Caption |
 |---|---|---|---|
-| 1 | Architecture (23 s) | diagram card | AutoCall is a keeper, a static web app and the existing pm-AMM program. No server in between. Keeper reads Pyth over plain RPC, opens and resolves markets, logs every settlement. Web: no backend, the market spec lives in the on-chain market name. Static web app (run it locally; there is no hosted demo at the moment), keeper on one always-on box. |
+| 1 | Architecture (23 s) | diagram card | AutoCall is a keeper, a static web app and the existing pm-AMM program. No server in between. Keeper reads Pyth over plain RPC, opens and resolves markets, logs every settlement. Web: no backend, the market spec lives in the on-chain market name. Static web app (hosted demo at https://solwhalelabs.com/autocall/, or run it locally), keeper on one always-on box. |
 | 2 | Settlement (25 s) | `src/settle.ts` | From expiry the keeper polls Pyth and settles on the first post-expiry update it sees, compared to the strike. / A publish more than 300 s late is held, not settled. Retries re-check market state first, so a settlement is never sent twice. |
 | 3 | Oracle (21 s) | `src/oracle.ts` | Prices come from Pyth's on-chain PriceUpdateV2 account. Readable over any RPC, no API key. / Pyth's HTTP API now needs a key, so this is the dependable path on devnet. |
 | 4 | Market naming (19 s) | `src/markets.ts` | The question, strike and settle time are encoded in the market name, e.g. "AC SOL>70.87 @1795866458". / The front end lists markets by reading accounts: no database, no API. |
