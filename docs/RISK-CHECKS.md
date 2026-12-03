@@ -23,6 +23,18 @@ Rules: `src/risk.ts` (pure functions, no RPC, no keys). Tests: `test/risk.test.t
 
 Limits are the `DEFAULT_LIMITS` in `src/risk.ts`; every check takes overrides. The keeper itself acts on one of them: it **holds** (does not resolve) a market whose name and `endTs` disagree by more than 60 s, writes a `holds.jsonl` row with `reason: "name-endts-mismatch"`, and `ALLOW_LATE_RESOLVE=1` does not override this. Late-publish holds now carry `reason: "late-publish"`.
 
+## Held and overdue markets
+
+A `late-publish` hold means the keeper's first look at the feed after expiry came more than `MAX_RESOLVE_LAG_SECS` late, so the price it saw was late. That says nothing yet about Pyth. The keeper queues such a market and, two per pass, reads the update transactions posted to the feed account around expiry (`src/pyth-history.ts`):
+
+- an update published at or after expiry and within the limit was posted: the keeper settles on the earliest such publish, the same rule as live settlement, and writes a resolution row with `source: "pyth-history"` and the update transaction (`pythUpdateTx`);
+- nothing usable was posted in that window: the hold is final, with a `holds.jsonl` row `reason: "pyth-late"`;
+- the history could not be read: it tries again on later passes, up to 5 times, then leaves the market held until the next restart.
+
+`npm run held:check` (`scripts/held-markets.ts`) runs the same lookup read-only for every unresolved expired market of an authority (`--authority`, `--json`) and prints the side each would settle on. It sends nothing and refuses a non-devnet RPC.
+
+Why markets were held on devnet (3 Dec 2026): the keeper ran settlement inside the same loop as market creation and reclaims, and its RPC calls and transaction confirmations had no time limit. When devnet stalled, the loop stalled with it and first looked at some markets 5 to 58 minutes after expiry. `held:check` found a posted Pyth update 0 to 25 s after expiry for all 20 held markets. Settlement now runs in its own loop (`src/watcher.ts`), every RPC request and transaction has a time limit (`src/deadline.ts`), and the keeper logs `slow pass` (over 60 s) and `late check` (first look more than 30 s after expiry).
+
 The odds checks are heuristics, not a pricing model: they compare the pool price with where spot sits against the strike.
 
 ## Running the report
@@ -55,6 +67,8 @@ Against the keeper address in `web/.env.production`: 119 markets found, 21 unres
 | `MAX_RESOLVE_LAG_SECS` | 300 | integer 1 to 86400 |
 | `ALLOW_LATE_RESOLVE` | off | `1` or `0` |
 | `FAST_POLL_SECS` | 2 | integer 1 to 60 |
+| `RPC_TIMEOUT_SECS` | 30 | integer 5 to 300 |
+| `TX_DEADLINE_SECS` | 120 | integer 30 to 900 |
 | `MAX_DURATION_SECS` | 14400 | integer 300 to 604800 |
 | `ROLL_OVERLAP_SECS` | 300 | integer 0 to 86400 |
 | `COST_PER_MARKET_SOL` | 0.0354 | 0.001 to 1 |

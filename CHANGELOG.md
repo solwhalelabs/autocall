@@ -2,6 +2,35 @@
 
 All times are Asia/Nicosia (UTC+2).
 
+## Unreleased: held-market recovery (3 Dec 2026)
+
+In the same hackathon window. Why 20 devnet markets were held and never resolved, and the fix. Devnet and localnet only; no on-chain program change.
+
+### Found
+
+- The keeper ran settlement in the same loop as market creation and reclaims, and its RPC requests and transaction confirmations had no time limit. When devnet stalled, the whole loop stalled, so it first looked at some markets 5 to 58 minutes after expiry. The hold rule then compared that late price with expiry and held the market, and the hold had no way out except `ALLOW_LATE_RESOLVE=1`, which settles on the late price. A read of the Pyth update transactions found a posted update 0 to 25 s after expiry for all 20 held markets: Pyth was on time, the keeper was not.
+
+### Added
+
+- `src/pyth-history.ts`: reads the `update_price_feed` transactions posted to a Pyth feed account and finds the first update published at or after a given time (`found`, `late` or `unavailable`). Tested on a real devnet transaction and a fake chain (8 tests). (`5c2f433`, 3 Dec 14:50)
+- `npm run held:check` (`scripts/held-markets.ts`): read-only list of an authority's unresolved expired markets, with the posted update each would settle on and its side. (`5c2f433`)
+- `src/deadline.ts`: time limits for every keeper RPC request (`RPC_TIMEOUT_SECS`, default 30 s) and transaction (`TX_DEADLINE_SECS`, default 120 s), 3 tests against a silent local server. (`a754b9f`, 3 Dec 14:51)
+- `src/watcher.ts`: settlement in its own loop, apart from creation and reclaims, one attempt at a time per market, backoff after errors. The keeper logs `slow pass` (over 60 s) and `late check` (first look more than 30 s after expiry). 4 tests. (`7d00209`, 3 Dec 14:53)
+- Recovery of markets held for a late first look: the keeper settles them on the first posted update within `MAX_RESOLVE_LAG_SECS` of expiry (`source: "pyth-history"` with the update transaction), makes the hold final (`reason: "pyth-late"`) when Pyth posted nothing usable, and retries up to 5 times when the history cannot be read. Pure rule `recoveryDecision` in `src/settle.ts` with 3 tests. (`403b539`, 3 Dec 15:01)
+
+### Changed
+
+- A feed with no posted history reads as `unavailable`, not `late`, so it never makes a hold final. (`403b539`)
+- README, `docs/RISK-CHECKS.md` and `docs/ARCHITECTURE.md` describe the watcher, time limits, recovery and `held:check`.
+
+### Not yet done
+
+- The 20 held devnet markets are still unresolved. Only the keeper key (the market authority) can resolve them, so they settle when the running keeper is updated to this code and restarted; nothing was sent from here.
+
+### Tests
+
+- Unit tests: 106, all passing. Localnet lifecycle: 11 of 11 passing on `403b539`, including a held market being queued for recovery and kept held when no history exists.
+
 ## Unreleased: risk checks (from 3 Dec 2026)
 
 Work done during the Solana "Perps and Prediction Markets" hackathon window, which opened on 1 Dec 2026 at 15:30. Only changes made in that window are listed here. Each line names its commit. Devnet and localnet only, as before.
