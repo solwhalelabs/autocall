@@ -67,7 +67,7 @@ export function loadKeypair(file = process.env.BUILDER_KEYPAIR ?? "../keys/devne
  */
 export const keeperCfg = (env: NodeJS.ProcessEnv = process.env) => ({
   assets: parseAssetsEnv(env.ASSETS, Object.keys(PYTH_FEEDS)),
-  durationSecs: parseNumberEnv("MARKET_DURATION_SECS", env.MARKET_DURATION_SECS, 3600, { min: 60, max: 7 * 86400, integer: true }),
+  durationSecs: parseNumberEnv("MARKET_DURATION_SECS", env.MARKET_DURATION_SECS, 3600, { min: 300, max: 7 * 86400, integer: true }),
   marketsPerAsset: parseNumberEnv("MARKETS_PER_ASSET", env.MARKETS_PER_ASSET, 1, { min: 1, max: 10, integer: true }),
   seedUsdc: parseNumberEnv("SEED_LIQUIDITY_USDC", env.SEED_LIQUIDITY_USDC, 50, { min: 1, max: 10_000 }),
   intervalSecs: parseNumberEnv("KEEPER_INTERVAL_SECS", env.KEEPER_INTERVAL_SECS, 30, { min: 1, max: 3600, integer: true }),

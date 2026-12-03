@@ -56,7 +56,7 @@ test("keeperCfg: defaults match .env.example and bad values throw", () => {
   // the settings the localnet lifecycle test uses must stay valid
   assert.deepEqual(keeperCfg({ NETWORK: "localnet", ORACLE: "pyth", ASSETS: "SOL,ETH,BTC", MARKET_DURATION_SECS: "300", MARKETS_PER_ASSET: "1", SEED_LIQUIDITY_USDC: "50", KEEPER_INTERVAL_SECS: "1" }),
     { assets: ["SOL", "ETH", "BTC"], durationSecs: 300, marketsPerAsset: 1, seedUsdc: 50, intervalSecs: 1, oracle: "pyth" });
-  for (const env of [{ MARKET_DURATION_SECS: "1h" }, { MARKET_DURATION_SECS: "30" }, { MARKETS_PER_ASSET: "0" }, { SEED_LIQUIDITY_USDC: "-1" }, { KEEPER_INTERVAL_SECS: "" }, { ORACLE: "mock" }, { ASSETS: "SOL,XRP" }]) {
+  for (const env of [{ MARKET_DURATION_SECS: "1h" }, { MARKET_DURATION_SECS: "30" }, { MARKET_DURATION_SECS: "299" }, { MARKETS_PER_ASSET: "0" }, { SEED_LIQUIDITY_USDC: "-1" }, { KEEPER_INTERVAL_SECS: "" }, { ORACLE: "mock" }, { ASSETS: "SOL,XRP" }]) {
     assert.throws(() => keeperCfg(env), EnvConfigError, JSON.stringify(env));
   }
 });

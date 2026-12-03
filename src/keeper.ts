@@ -38,7 +38,7 @@ const COST_PER_MARKET_SOL = parseNumberEnv("COST_PER_MARKET_SOL", process.env.CO
 const RESERVE_SOL = parseNumberEnv("RESERVE_SOL", process.env.RESERVE_SOL, 0.25, { min: 0, max: 100 });
 /** Spread the budget to this ISO time (the hackathon deadline). Unset = no stretching. */
 const BUDGET_UNTIL = parseBudgetUntil(process.env.BUDGET_UNTIL);
-const MAX_DURATION_SECS = parseNumberEnv("MAX_DURATION_SECS", process.env.MAX_DURATION_SECS, 4 * 3600, { min: 60, max: 7 * 86400, integer: true });
+const MAX_DURATION_SECS = parseNumberEnv("MAX_DURATION_SECS", process.env.MAX_DURATION_SECS, 4 * 3600, { min: 300, max: 7 * 86400, integer: true });
 /** Open the next market this long before the current one ends, so the app is never empty. */
 const ROLL_OVERLAP_SECS = parseNumberEnv("ROLL_OVERLAP_SECS", process.env.ROLL_OVERLAP_SECS, 300, { min: 0, max: 86400, integer: true });
 const STATE_DIR = process.env.STATE_DIR ? path.resolve(process.env.STATE_DIR) : path.resolve(__dirname, "..", "state");
