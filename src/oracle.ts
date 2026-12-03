@@ -1,6 +1,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { PYTH_FEEDS } from "./config";
 import { withRetry } from "./retry";
+import { timedFetch } from "./deadline";
 import { validatePriceUpdateV2, parseOracleMaxFutureSkewSecs } from "./pyth-validate";
 
 export interface PricePoint {
@@ -58,8 +59,8 @@ export class MockSource implements PriceSource {
   }
 }
 
-export function makeSource(kind: "pyth" | "mock", oracleRpc: string): PriceSource {
-  return kind === "mock" ? new MockSource() : new PythPushSource(new Connection(oracleRpc, "confirmed"));
+export function makeSource(kind: "pyth" | "mock", oracleRpc: string, rpcTimeoutMs = 30_000): PriceSource {
+  return kind === "mock" ? new MockSource() : new PythPushSource(new Connection(oracleRpc, { commitment: "confirmed", fetch: timedFetch(rpcTimeoutMs) as any }));
 }
 
 export const feedAddress = (asset: string): PublicKey | undefined => PYTH_FEEDS[asset];

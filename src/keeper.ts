@@ -16,6 +16,7 @@ import { PROGRAM_ID, PYTH_FEEDS, keeperCfg, loadKeypair, network } from "./confi
 import { makeSource, PricePoint } from "./oracle";
 import { parseOracleMaxFutureSkewSecs } from "./pyth-validate";
 import { withRetry } from "./retry";
+import { timedFetch, withDeadline } from "./deadline";
 import { parseBudgetUntil, parseNumberEnv } from "./env";
 import { acquireLock, LockHeldError, LOCK_HELD_EXIT_CODE } from "./lock";
 import { decodeName, encodeName, humanQuestion, nameFromBytes } from "./markets";
@@ -41,6 +42,10 @@ const BUDGET_UNTIL = parseBudgetUntil(process.env.BUDGET_UNTIL);
 const MAX_DURATION_SECS = parseNumberEnv("MAX_DURATION_SECS", process.env.MAX_DURATION_SECS, 4 * 3600, { min: 300, max: 7 * 86400, integer: true });
 /** Open the next market this long before the current one ends, so the app is never empty. */
 const ROLL_OVERLAP_SECS = parseNumberEnv("ROLL_OVERLAP_SECS", process.env.ROLL_OVERLAP_SECS, 300, { min: 0, max: 86400, integer: true });
+/** Every RPC request is abandoned after this long (Node's own fetch waits up to 300 s on a silent server). */
+const RPC_TIMEOUT_SECS = parseNumberEnv("RPC_TIMEOUT_SECS", process.env.RPC_TIMEOUT_SECS, 30, { min: 5, max: 300, integer: true });
+/** One send-and-confirm (create, resolve, reclaim) is abandoned after this long; the retry re-reads chain state first. */
+const TX_DEADLINE_SECS = parseNumberEnv("TX_DEADLINE_SECS", process.env.TX_DEADLINE_SECS, 120, { min: 30, max: 900, integer: true });
 const STATE_DIR = process.env.STATE_DIR ? path.resolve(process.env.STATE_DIR) : path.resolve(__dirname, "..", "state");
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 
@@ -64,10 +69,11 @@ async function main() {
   const net = network();
   const cfg = keeperCfg();
   const kp = loadKeypair();
-  const conn = new Connection(net.rpc, "confirmed");
+  const conn = new Connection(net.rpc, { commitment: "confirmed", fetch: timedFetch(RPC_TIMEOUT_SECS * 1000) as any });
   const provider = new AnchorProvider(conn, new Wallet(kp), { commitment: "confirmed" });
   const client = PmAmmClient.fromProvider(provider, PROGRAM_ID, net.usdcMint);
-  const prices = makeSource(cfg.oracle, net.oracleRpc);
+  const prices = makeSource(cfg.oracle, net.oracleRpc, RPC_TIMEOUT_SECS * 1000);
+  const tx = <T>(p: Promise<T>, label: string) => withDeadline(p, TX_DEADLINE_SECS * 1000, label);
   for (const a of cfg.assets) if (!PYTH_FEEDS[a]) throw new Error(`unsupported asset ${a}`);
   // fail closed: NETWORK=devnet must really be talking to devnet (RPC_URL could point anywhere)
   if (net.name === "devnet") {
@@ -78,7 +84,7 @@ async function main() {
   log(`keeper on ${net.name} as ${kp.publicKey.toBase58()} · assets ${cfg.assets} · ${cfg.durationSecs}s markets · oracle ${cfg.oracle}`);
 
   /** Only this keeper's markets: RPC account filter on authority (bytes 8..40), the program has thousands of markets. */
-  const fetchMine = () => (client as any).accounts.market.all([{ dataSize: MARKET_ACCOUNT_SIZE }, { memcmp: { offset: 8, bytes: kp.publicKey.toBase58() } }]) as ReturnType<typeof client.fetchAllMarkets>;
+  const fetchMine = () => withDeadline((client as any).accounts.market.all([{ dataSize: MARKET_ACCOUNT_SIZE }, { memcmp: { offset: 8, bytes: kp.publicKey.toBase58() } }]) as ReturnType<typeof client.fetchAllMarkets>, RPC_TIMEOUT_SECS * 2000, "fetch markets");
 
   /** Market length that makes the SOL balance last until BUDGET_UNTIL (never shorter than MARKET_DURATION_SECS). */
   const effectiveDuration = (sol: number): number => {
@@ -99,7 +105,7 @@ async function main() {
     const bal = await conn.getTokenAccountBalance(ata).then((b) => Number(b.value.uiAmount ?? 0)).catch(() => 0);
     if (bal >= cfg.seedUsdc * 2) return;
     try {
-      const r = await fetch(net.faucetUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: kp.publicKey.toBase58() }) });
+      const r = await fetch(net.faucetUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: kp.publicKey.toBase58() }), signal: AbortSignal.timeout(RPC_TIMEOUT_SECS * 1000) });
       log(`mUSDC ${bal.toFixed(0)} low, faucet → ${r.status} ${(await r.text()).slice(0, 120)}`);
     } catch (e) {
       log(`faucet error: ${(e as Error).message}`);
@@ -151,7 +157,7 @@ async function main() {
         // re-check on every attempt: a previous attempt may have landed even though it errored client-side
         const cur = await client.fetchMarket(pda);
         if (cur?.resolved) return "already-resolved";
-        return client.send.resolveMarket(pda, d.side);
+        return tx(client.send.resolveMarket(pda, d.side), "resolve");
       }, { label: `resolve ${spec.asset}`, log });
       const row = {
         market: pda.toBase58(), question: humanQuestion(spec), strike: spec.strike, endTs, settlePrice: px.price, conf: px.conf, publishTime: px.publishTime,
@@ -203,8 +209,8 @@ async function main() {
       const step = async (label: string, fn: () => Promise<string>): Promise<StepResult & { sig: string }> => {
         try { return { ok: true, sig: await withRetry(fn, { label, log }) }; } catch (e) { return { ok: false, sig: "", error: (e as Error).message }; }
       };
-      const lp = await step("lp residuals", () => client.send.claimLpResiduals(m.pda) as Promise<string>);
-      const claim = await step("builder claim", () => client.send.claimWinnings(m.pda) as Promise<string>);
+      const lp = await step("lp residuals", () => tx(client.send.claimLpResiduals(m.pda) as Promise<string>, "lp residuals"));
+      const claim = await step("builder claim", () => tx(client.send.claimWinnings(m.pda) as Promise<string>, "builder claim"));
       const fin = reclaimFinished(lp, claim);
       appendJsonl("reclaims.jsonl", { market: key, lpResidualsSig: lp.sig, claimSig: claim.sig, lpStatus: fin.lpStatus, claimStatus: fin.claimStatus, done: fin.done, at: new Date().toISOString() });
       if (fin.done) {
@@ -250,7 +256,7 @@ async function main() {
             const settleTs = t + durationSecs;
             await topUpUsdc();
             const name = encodeName({ asset, strike: strikeDp, settleTs });
-            const out = await client.send.createMarket({ name, durationSecs, initialPriceBps: 5000, depositUsdc: cfg.seedUsdc });
+            const out = await tx(client.send.createMarket({ name, durationSecs, initialPriceBps: 5000, depositUsdc: cfg.seedUsdc }), "create");
             return { ...out, name };
           }, { label: `create ${asset}`, log });
           appendJsonl("markets.jsonl", { ...r, asset, strike, durationSecs, solBefore: sol, spot: px.price, network: net.name, createdAt: new Date().toISOString() });
