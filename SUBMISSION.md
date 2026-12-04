@@ -1,4 +1,4 @@
-# AutoCall: hackathon submission (DRAFT, not submitted)
+# AutoCall: hackathon submission (submitted 4 Dec 2026)
 
 Hackathon: **Perps and Prediction Markets** (Solana Foundation, hackathons.solana.com). Opens 1 Dec 2026 15:30 Asia/Nicosia; submissions close 8 Dec 2026 23:00 Asia/Nicosia.
 The submission form was not open when this was drafted (it says "Not yet open for submissions"). The field list below follows the platform's "How it works → What to submit" page (GitHub repo, live demo, pitch video, technical video, team members, sponsor tracks) plus the usual name and description fields. Re-check against the real form on 1 Dec. Claim wording was checked against the repo, `SETTLEMENTS.jsonl`, and the Solana devnet RPC on 28 Nov 2026 (Asia/Nicosia).
